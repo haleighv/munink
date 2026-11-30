@@ -1,0 +1,36 @@
+{
+    // Cmd+Shift+B runs the default build task. The rest: Cmd+Shift+P,
+    // "Tasks: Run Task". Each task calls a script in firmware/scripts,
+    // which activates ESP-IDF if the terminal hasn't.
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "xiao: build",
+            "type": "shell",
+            "command": "${workspaceFolder}/firmware/scripts/build_xiao.sh",
+            "group": { "kind": "build", "isDefault": true },
+            "problemMatcher": { "base": "$gcc", "fileLocation": "absolute" }
+        },
+        {
+            "label": "flash",
+            "type": "shell",
+            "command": "${workspaceFolder}/firmware/scripts/flash.sh",
+            "problemMatcher": { "base": "$gcc", "fileLocation": "absolute" },
+            "presentation": { "focus": true, "panel": "dedicated" }
+        },
+        {
+            "label": "xiao: monitor",
+            "type": "shell",
+            "command": "${workspaceFolder}/firmware/scripts/monitor.sh",
+            "problemMatcher": [],
+            "presentation": { "focus": true, "panel": "dedicated" }
+        },
+        {
+            "label": "host tests",
+            "type": "shell",
+            "command": "${workspaceFolder}/firmware/scripts/test.sh",
+            "group": "test",
+            "problemMatcher": { "base": "$gcc", "fileLocation": "absolute" }
+        }
+    ]
+}

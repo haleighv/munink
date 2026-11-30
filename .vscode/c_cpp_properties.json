@@ -1,0 +1,11 @@
+{
+    // IntelliSense reads include paths and defines from the ESP-IDF build.
+    // Build once (Cmd+Shift+B) so compile_commands.json exists.
+    "configurations": [
+        {
+            "name": "xiao",
+            "compileCommands": "${workspaceFolder}/firmware/xiao/build/compile_commands.json"
+        }
+    ],
+    "version": 4
+}

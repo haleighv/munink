@@ -1,0 +1,10 @@
+# Only options that differ from ESP-IDF defaults. sdkconfig is generated
+# from this on the first build (or after deleting sdkconfig).
+CONFIG_IDF_TARGET="esp32c6"
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+
+# Console (logs + CLI) on the XIAO's USB-C
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+
+# "tasks" CLI command (uxTaskGetSystemState)
+CONFIG_FREERTOS_USE_TRACE_FACILITY=y

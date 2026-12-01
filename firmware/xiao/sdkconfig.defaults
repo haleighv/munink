@@ -8,3 +8,6 @@ CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
 
 # "tasks" CLI command (uxTaskGetSystemState)
 CONFIG_FREERTOS_USE_TRACE_FACILITY=y
+
+# 1.5 MB app slot instead of 1 MB: TLS + cert bundle outgrew the default
+CONFIG_PARTITION_TABLE_SINGLE_APP_LARGE=y

@@ -12,6 +12,7 @@
 #include "log.h"
 #include "task_cli.h"
 #include "task_led.h"
+#include "task_transit.h"
 #include "task_wifi.h"
 #include "task_utilities.h"
 
@@ -22,7 +23,7 @@ static const task_descriptor_s task_list[] = {
     {task_led,            "led",          1024*2, NULL, TASK_PRIORITY_LOW,    NULL, true },
     {task_wifi,           "wifi",         1024*4, NULL, TASK_PRIORITY_NORMAL, NULL, true },
 //    {task_display,   "display",         1024*4, NULL, TASK_PRIORITY_NORMAL, NULL, true },
-//    {task_transit,   "transit",         1024*6, NULL, TASK_PRIORITY_NORMAL, NULL, true },
+    {task_transit,        "transit",      1024*20, NULL, TASK_PRIORITY_NORMAL, NULL, true },   /* tinfl + TLS */
 };
 
 /* Returns how many created tasks will call task_sync() */

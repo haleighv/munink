@@ -10,6 +10,9 @@
  * SPDX-License-Identifier: MIT
  */
 #include "cli_cmds.h"
+#include "fb.h"
+#include "splash.h"
+#include "ssd1680.h"
 #include "task_led.h"
 #include "task_transit.h"
 #include "task_wifi.h"
@@ -168,6 +171,65 @@ static cli_status_t cmd_bus(cli_s *cli, int argc, char **argv)
     return CLI_OK;
 }
 
+/* Display bring-up. Runs the panel straight from the CLI task, so a
+ * full refresh blocks the prompt for ~3 s. task_display takes this over
+ * later. */
+static fb_s disp_fb;            /* 4.7 KB, static: too big for the CLI stack */
+static bool disp_ready;
+
+static cli_status_t cmd_disp(cli_s *cli, int argc, char **argv)
+{
+    if (argc != 2) {
+        return CLI_ERR_ARGS;
+    }
+
+    bool clear = strcmp(argv[1], "clear") == 0;
+    bool test  = strcmp(argv[1], "test") == 0;
+    bool sleep  = strcmp(argv[1], "sleep") == 0;
+    bool splash = strcmp(argv[1], "splash") == 0;
+    if (!clear && !test && !sleep && !splash) {
+        return CLI_ERR_ARGS;
+    }
+
+    if (sleep) {
+        esp_err_t err = disp_ready ? ssd1680_sleep() : ESP_OK;
+        disp_ready = false;
+        cli_printf(cli, "panel asleep (%s)\r\n", esp_err_to_name(err));
+        return CLI_OK;
+    }
+
+    if (!disp_ready) {
+        esp_err_t err = ssd1680_init();
+        if (err != ESP_OK) {
+            cli_printf(cli, "panel init failed: %s\r\n", esp_err_to_name(err));
+            return CLI_OK;
+        }
+        disp_ready = true;
+    }
+
+    fb_clear(&disp_fb, FB_WHITE);
+    if (test) {
+        /* Big square top-left, small one bottom-right: shows orientation */
+        fb_fill_rect(&disp_fb, 8, 8, 40, 40, FB_BLACK);
+        fb_fill_rect(&disp_fb, FB_WIDTH - 24, FB_HEIGHT - 24, 16, 16, FB_BLACK);
+        /* 2 px frame around the edge: shows nothing is clipped or offset */
+        fb_fill_rect(&disp_fb, 0, 0, FB_WIDTH, 2, FB_BLACK);
+        fb_fill_rect(&disp_fb, 0, FB_HEIGHT - 2, FB_WIDTH, 2, FB_BLACK);
+        fb_fill_rect(&disp_fb, 0, 0, 2, FB_HEIGHT, FB_BLACK);
+        fb_fill_rect(&disp_fb, FB_WIDTH - 2, 0, 2, FB_HEIGHT, FB_BLACK);
+    }
+
+    cli_printf(cli, "drawing, ~3 s\r\n");
+    int64_t t0 = esp_timer_get_time();
+    esp_err_t err = ssd1680_write_frame(splash ? splash_frame : disp_fb.buf);
+    if (err == ESP_OK) {
+        err = ssd1680_refresh_full();
+    }
+    cli_printf(cli, "%s in %lu ms\r\n", esp_err_to_name(err),
+               (unsigned long)((esp_timer_get_time() - t0) / 1000));
+    return CLI_OK;
+}
+
 static const char *const level_names[] = {
     [ESP_LOG_NONE]    = "none",
     [ESP_LOG_ERROR]   = "error",
@@ -212,6 +274,7 @@ static cli_status_t cmd_reset(cli_s *cli, int argc, char **argv)
 const cli_cmd_s cli_cmds[] = {
     /* Any order works ("?" sorts its output); kept alphabetical to read easily */
     { "bus",       "bus [fetch]",                             "next arrivals, or fetch new ones",  cmd_bus      },
+    { "disp",      "disp <clear|test|splash|sleep>",          "e-paper bring-up",                  cmd_disp     },
     { "heap",      "heap",                                    "heap free now and lowest",          cmd_heap     },
     { "led",       "led <on|off|blink> [ms]",                 "user LED mode",                     cmd_led      },
     { "log_level", "log_level [none|error|warn|info|debug]",  "show or set the log level",         cmd_loglevel },

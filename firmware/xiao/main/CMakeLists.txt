@@ -10,11 +10,15 @@ idf_component_register(
          "task_led.c"
          "task_wifi.c"
          "task_transit.c"
+         "spi_bus.c"
+         "ssd1680.c"
          "../../lib/cli.c"
          "../../lib/gzip.c"
          "../../lib/transit.c"
+         "../../lib/fb.c"
     INCLUDE_DIRS "." "../../lib"
     REQUIRES esp_driver_gpio
+             esp_driver_spi
              esp_driver_usb_serial_jtag
              esp_wifi
              esp_netif

@@ -43,6 +43,10 @@ target_include_directories(transit PUBLIC lib ${cjson_SOURCE_DIR})
 target_link_libraries(transit PUBLIC cjson)
 target_compile_options(transit PRIVATE -Wall -Wextra -Wpedantic)
 
+add_library(fb lib/fb.c)                    # 1-bit framebuffer in SSD1680 RAM layout
+target_include_directories(fb PUBLIC lib)
+target_compile_options(fb PRIVATE -Wall -Wextra -Wpedantic)
+
 # --- Tests: host only ---
 include(CTest)                              # enables testing + ctest
 FetchContent_Declare(unity
@@ -67,3 +71,7 @@ add_executable(test_transit tests/test_transit.c)
 target_link_libraries(test_transit PRIVATE transit unity)
 target_compile_definitions(test_transit PRIVATE TEST_DATA_DIR="${TEST_DATA_DIR}")
 add_test(NAME test_transit COMMAND test_transit)
+
+add_executable(test_fb tests/test_fb.c)
+target_link_libraries(test_fb PRIVATE fb unity)
+add_test(NAME test_fb COMMAND test_fb)

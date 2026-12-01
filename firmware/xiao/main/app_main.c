@@ -11,11 +11,38 @@
  */
 #define LOG_TAG "main"
 #include "log.h"
+#include "spi_bus.h"
+#include "splash.h"
+#include "ssd1680.h"
 #include "task_init.h"
 
 #include "esp_app_desc.h"
 #include "esp_err.h"
+#include "esp_sleep.h"
 #include "nvs_flash.h"
+
+/* Splash on power-up only, not on deep sleep wakes: a full refresh is
+ * ~3 s and a few mA, too slow and costly for every tap. Runs before the
+ * tasks start, so nothing else is using the panel yet. */
+static void show_splash(void)
+{
+    if (esp_sleep_get_wakeup_cause() != ESP_SLEEP_WAKEUP_UNDEFINED) {
+        return;
+    }
+    esp_err_t err = ssd1680_init();
+    if (err == ESP_OK) {
+        err = ssd1680_write_frame(splash_frame);
+    }
+    if (err == ESP_OK) {
+        err = ssd1680_refresh_full();
+    }
+    if (err == ESP_OK) {
+        err = ssd1680_sleep();
+    }
+    if (err != ESP_OK) {
+        LOG_W("splash skipped: %s", esp_err_to_name(err));    /* boot anyway */
+    }
+}
 
 void app_main(void)
 {
@@ -28,6 +55,10 @@ void app_main(void)
         err = nvs_flash_init();
     }
     ESP_ERROR_CHECK(err);
+
+    /* Shared by the display and accelerometer drivers */
+    spi_bus_init();
+    show_splash();
 
     task_init_run();
 }

@@ -11,6 +11,7 @@
  */
 #include "cli_cmds.h"
 #include "task_led.h"
+#include "task_transit.h"
 #include "task_wifi.h"
 
 #include <stdlib.h>
@@ -136,6 +137,37 @@ static cli_status_t cmd_wifi(cli_s *cli, int argc, char **argv)
     return CLI_OK;
 }
 
+/* "bus" shows the last fetch; "bus fetch" asks for a new one. The fetch
+ * runs in the transit task, so run "bus" again in a second or two. */
+static cli_status_t cmd_bus(cli_s *cli, int argc, char **argv)
+{
+    if (argc == 2 && strcmp(argv[1], "fetch") == 0) {
+        cli_printf(cli, transit_request_fetch() ? "fetching\r\n" : "fetch already pending\r\n");
+        return CLI_OK;
+    }
+    if (argc != 1) {
+        return CLI_ERR_ARGS;
+    }
+
+    transit_result_s r;
+    transit_get(&r);
+    if (r.last_err != 0) {
+        cli_printf(cli, "last fetch failed: %d\r\n", r.last_err);
+    }
+    if (!r.valid) {
+        cli_printf(cli, "no arrivals yet, try 'bus fetch'\r\n");
+        return CLI_OK;
+    }
+    for (uint8_t i = 0; i < r.arrivals.count; i++) {
+        const transit_arrival_s *a = &r.arrivals.arrivals[i];
+        cli_printf(cli, "%-4s %3d min  %s\r\n", a->line,
+                   transit_minutes_until(&r.arrivals, i), a->dest);
+    }
+    cli_printf(cli, "fetched at %lu.%03lu s uptime\r\n",
+               (unsigned long)(r.fetched_ms / 1000U), (unsigned long)(r.fetched_ms % 1000U));
+    return CLI_OK;
+}
+
 static const char *const level_names[] = {
     [ESP_LOG_NONE]    = "none",
     [ESP_LOG_ERROR]   = "error",
@@ -179,6 +211,7 @@ static cli_status_t cmd_reset(cli_s *cli, int argc, char **argv)
 
 const cli_cmd_s cli_cmds[] = {
     /* Any order works ("?" sorts its output); kept alphabetical to read easily */
+    { "bus",       "bus [fetch]",                             "next arrivals, or fetch new ones",  cmd_bus      },
     { "heap",      "heap",                                    "heap free now and lowest",          cmd_heap     },
     { "led",       "led <on|off|blink> [ms]",                 "user LED mode",                     cmd_led      },
     { "log_level", "log_level [none|error|warn|info|debug]",  "show or set the log level",         cmd_loglevel },

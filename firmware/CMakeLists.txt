@@ -6,20 +6,64 @@ project(munink_fw LANGUAGES C)              # project name; C only for now
 set(CMAKE_C_STANDARD 11)                    # build as C11
 set(CMAKE_C_STANDARD_REQUIRED ON)
 
+include(FetchContent)                       # lets CMake download dependencies
+
+# --- Third party: the device gets these from ESP-IDF instead ---
+# miniz: the device uses the copy in the ESP32-C6 ROM
+FetchContent_Declare(miniz
+  GIT_REPOSITORY https://github.com/richgel999/miniz.git
+  GIT_TAG 3.0.2
+)
+# cJSON: the device uses the espressif/cjson managed component
+FetchContent_Declare(cjson
+  GIT_REPOSITORY https://github.com/DaveGamble/cJSON.git
+  GIT_TAG v1.7.19
+)
+set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)             # miniz
+set(ENABLE_CJSON_TEST OFF CACHE BOOL "" FORCE)          # cJSON
+set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+# miniz 3.0.2 (and older cJSON) declare cmake_minimum_required < 3.5, which
+# CMake 4 rejects. Let them configure with 3.5 policies; scoped to these two.
+set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
+FetchContent_MakeAvailable(miniz cjson)
+unset(CMAKE_POLICY_VERSION_MINIMUM)
+
 # --- Library: portable code (host and MCU) ---
 add_library(cli lib/cli.c)                  # command line core (parser, line editing)
 target_include_directories(cli PUBLIC lib)
 target_compile_options(cli PRIVATE -Wall -Wextra -Wpedantic)
 
+add_library(gzip lib/gzip.c)                # gzip unwrap + tinfl inflate
+target_include_directories(gzip PUBLIC lib)
+target_link_libraries(gzip PUBLIC miniz)
+target_compile_options(gzip PRIVATE -Wall -Wextra -Wpedantic)
+
+add_library(transit lib/transit.c)          # 511 StopMonitoring parser
+target_include_directories(transit PUBLIC lib ${cjson_SOURCE_DIR})
+target_link_libraries(transit PUBLIC cjson)
+target_compile_options(transit PRIVATE -Wall -Wextra -Wpedantic)
+
 # --- Tests: host only ---
 include(CTest)                              # enables testing + ctest
-include(FetchContent)                       # lets CMake download Unity
 FetchContent_Declare(unity
   GIT_REPOSITORY https://github.com/ThrowTheSwitch/Unity.git
   GIT_TAG v2.6.0                            # pin a version so builds are repeatable
 )
 FetchContent_MakeAvailable(unity)           # creates a target named "unity"
 
+# Tests open fixtures by path, so tell them where tests/data is
+set(TEST_DATA_DIR "${CMAKE_CURRENT_SOURCE_DIR}/tests/data")
+
 add_executable(test_cli tests/test_cli.c)
 target_link_libraries(test_cli PRIVATE cli unity)
 add_test(NAME test_cli COMMAND test_cli)
+
+add_executable(test_gzip tests/test_gzip.c)
+target_link_libraries(test_gzip PRIVATE gzip unity)
+target_compile_definitions(test_gzip PRIVATE TEST_DATA_DIR="${TEST_DATA_DIR}")
+add_test(NAME test_gzip COMMAND test_gzip)
+
+add_executable(test_transit tests/test_transit.c)
+target_link_libraries(test_transit PRIVATE transit unity)
+target_compile_definitions(test_transit PRIVATE TEST_DATA_DIR="${TEST_DATA_DIR}")
+add_test(NAME test_transit COMMAND test_transit)

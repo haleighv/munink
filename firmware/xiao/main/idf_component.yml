@@ -1,0 +1,4 @@
+## Managed components, downloaded by idf.py on the first build into
+## xiao/managed_components/ (gitignored).
+dependencies:
+  espressif/cjson: "^1.7.19"

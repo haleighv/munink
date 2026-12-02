@@ -184,6 +184,7 @@ void task_transit(void *arg)
 
         xSemaphoreTake(result_lock, portMAX_DELAY);
         result.last_err = rc;
+        result.attempts++;
         if (rc == 0) {
             result.valid      = true;
             result.fetched_ms = (uint32_t)(xTaskGetTickCount() * portTICK_PERIOD_MS);

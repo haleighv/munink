@@ -8,7 +8,8 @@
  * Notes:
  * - spi_bus_init() must run first.
  * - Frames are fb.h layout: 4736 bytes, MSB = leftmost, 1 = white.
- * - Calls block until the panel is idle: a full refresh takes ~3 s.
+ * - Calls block until the panel is idle: a full refresh takes ~3 s,
+ *   a partial ~0.3 s.
  *   Call from a task that can wait, never from an ISR.
  * - Init sequence follows Good Display's sample code and GxEPD2's
  *   GDEY029T94 driver.
@@ -34,8 +35,16 @@ esp_err_t ssd1680_init(void);
 /* Load a full frame into both panel RAMs (new and previous image) */
 esp_err_t ssd1680_write_frame(const uint8_t *frame);
 
+/* Load the new frame and the one currently on the glass, for a partial
+ * refresh: the panel only drives pixels that differ between the two */
+esp_err_t ssd1680_write_frames(const uint8_t *frame, const uint8_t *previous);
+
 /* Full refresh: flashes black/white a few times, ~3 s, no ghosting */
 esp_err_t ssd1680_refresh_full(void);
+
+/* Partial refresh: no flashing, ~0.3 s, ghosting builds up over many.
+ * Needs ssd1680_write_frames() first. */
+esp_err_t ssd1680_refresh_partial(void);
 
 /* Deep sleep, ~1 uA. Image stays. Needs ssd1680_init() to wake. */
 esp_err_t ssd1680_sleep(void);

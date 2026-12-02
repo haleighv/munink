@@ -10,9 +10,9 @@
  * SPDX-License-Identifier: MIT
  */
 #include "cli_cmds.h"
-#include "fb.h"
-#include "splash.h"
-#include "ssd1680.h"
+#include "adxl362.h"
+#include "power.h"
+#include "task_display.h"
 #include "task_led.h"
 #include "task_transit.h"
 #include "task_wifi.h"
@@ -171,63 +171,25 @@ static cli_status_t cmd_bus(cli_s *cli, int argc, char **argv)
     return CLI_OK;
 }
 
-/* Display bring-up. Runs the panel straight from the CLI task, so a
- * full refresh blocks the prompt for ~3 s. task_display takes this over
- * later. */
-static fb_s disp_fb;            /* 4.7 KB, static: too big for the CLI stack */
-static bool disp_ready;
-
+/* Display: queued to the display task, which owns the panel */
 static cli_status_t cmd_disp(cli_s *cli, int argc, char **argv)
 {
+    static const char *const names[DISP_REQ_COUNT] = {
+        [DISP_REQ_BUS]    = "bus",
+        [DISP_REQ_CLEAR]  = "clear",
+        [DISP_REQ_TEST]   = "test",
+        [DISP_REQ_SPLASH] = "splash",
+    };
     if (argc != 2) {
         return CLI_ERR_ARGS;
     }
-
-    bool clear = strcmp(argv[1], "clear") == 0;
-    bool test  = strcmp(argv[1], "test") == 0;
-    bool sleep  = strcmp(argv[1], "sleep") == 0;
-    bool splash = strcmp(argv[1], "splash") == 0;
-    if (!clear && !test && !sleep && !splash) {
-        return CLI_ERR_ARGS;
-    }
-
-    if (sleep) {
-        esp_err_t err = disp_ready ? ssd1680_sleep() : ESP_OK;
-        disp_ready = false;
-        cli_printf(cli, "panel asleep (%s)\r\n", esp_err_to_name(err));
-        return CLI_OK;
-    }
-
-    if (!disp_ready) {
-        esp_err_t err = ssd1680_init();
-        if (err != ESP_OK) {
-            cli_printf(cli, "panel init failed: %s\r\n", esp_err_to_name(err));
+    for (int i = 0; i < DISP_REQ_COUNT; i++) {
+        if (strcmp(argv[1], names[i]) == 0) {
+            cli_printf(cli, display_request((disp_req_t)i) ? "queued\r\n" : "display busy\r\n");
             return CLI_OK;
         }
-        disp_ready = true;
     }
-
-    fb_clear(&disp_fb, FB_WHITE);
-    if (test) {
-        /* Big square top-left, small one bottom-right: shows orientation */
-        fb_fill_rect(&disp_fb, 8, 8, 40, 40, FB_BLACK);
-        fb_fill_rect(&disp_fb, FB_WIDTH - 24, FB_HEIGHT - 24, 16, 16, FB_BLACK);
-        /* 2 px frame around the edge: shows nothing is clipped or offset */
-        fb_fill_rect(&disp_fb, 0, 0, FB_WIDTH, 2, FB_BLACK);
-        fb_fill_rect(&disp_fb, 0, FB_HEIGHT - 2, FB_WIDTH, 2, FB_BLACK);
-        fb_fill_rect(&disp_fb, 0, 0, 2, FB_HEIGHT, FB_BLACK);
-        fb_fill_rect(&disp_fb, FB_WIDTH - 2, 0, 2, FB_HEIGHT, FB_BLACK);
-    }
-
-    cli_printf(cli, "drawing, ~3 s\r\n");
-    int64_t t0 = esp_timer_get_time();
-    esp_err_t err = ssd1680_write_frame(splash ? splash_frame : disp_fb.buf);
-    if (err == ESP_OK) {
-        err = ssd1680_refresh_full();
-    }
-    cli_printf(cli, "%s in %lu ms\r\n", esp_err_to_name(err),
-               (unsigned long)((esp_timer_get_time() - t0) / 1000));
-    return CLI_OK;
+    return CLI_ERR_ARGS;
 }
 
 static const char *const level_names[] = {
@@ -261,6 +223,67 @@ static cli_status_t cmd_loglevel(cli_s *cli, int argc, char **argv)
     return CLI_OK;
 }
 
+/* "accel" turns measurement on and prints one sample; flat on the bench
+ * that's about x 0, y 0, z +1000 mg. The accelerometer is only touched
+ * from this task (and app_main before the tasks start), so no lock. */
+static cli_status_t cmd_accel(cli_s *cli, int argc, char **argv)
+{
+    esp_err_t err;
+
+    if (argc == 2 && strcmp(argv[1], "id") == 0) {
+        adxl362_id_s id;
+        err = adxl362_read_id(&id);
+        if (err == ESP_OK) {
+            cli_printf(cli, "devid_ad 0x%02x, devid_mst 0x%02x, part_id 0x%02x, rev_id 0x%02x\r\n",
+                       id.devid_ad, id.devid_mst, id.part_id, id.rev_id);
+        }
+    } else if (argc == 2 && strcmp(argv[1], "status") == 0) {
+        uint8_t status;
+        bool activity;
+        err = adxl362_read_status(&status, &activity);
+        if (err == ESP_OK) {
+            cli_printf(cli, "status 0x%02x%s\r\n", status, activity ? ", activity" : "");
+        }
+    } else if (argc == 2 && strcmp(argv[1], "stop") == 0) {
+        err = adxl362_stop();
+        if (err == ESP_OK) {
+            cli_printf(cli, "standby\r\n");
+        }
+    } else if (argc == 1) {
+        adxl362_xyz_s xyz;
+        err = adxl362_start();
+        if (err == ESP_OK) {
+            err = adxl362_wait_data_ready();
+        }
+        if (err == ESP_OK) {
+            err = adxl362_read_xyz(&xyz);
+        }
+        if (err == ESP_OK) {
+            cli_printf(cli, "x %5d  y %5d  z %5d mg\r\n", xyz.x_mg, xyz.y_mg, xyz.z_mg);
+        }
+    } else {
+        return CLI_ERR_ARGS;
+    }
+
+    if (err != ESP_OK) {
+        cli_printf(cli, "accel: %s\r\n", esp_err_to_name(err));
+    }
+    return CLI_OK;
+}
+
+/* Only returns if arming failed. The USB console drops while asleep;
+ * the monitor reconnects after the board wakes and reboots. */
+static cli_status_t cmd_sleep(cli_s *cli, int argc, char **argv)
+{
+    (void)argc;
+    (void)argv;
+    cli_printf(cli, "deep sleep, tap to wake\r\n");
+    vTaskDelay(pdMS_TO_TICKS(50));      /* let the line above go out first */
+    esp_err_t err = power_deep_sleep();
+    cli_printf(cli, "sleep failed: %s\r\n", esp_err_to_name(err));
+    return CLI_OK;
+}
+
 static cli_status_t cmd_reset(cli_s *cli, int argc, char **argv)
 {
     (void)argc;
@@ -273,12 +296,14 @@ static cli_status_t cmd_reset(cli_s *cli, int argc, char **argv)
 
 const cli_cmd_s cli_cmds[] = {
     /* Any order works ("?" sorts its output); kept alphabetical to read easily */
+    { "accel",     "accel [id|status|stop]",                  "one x/y/z sample, or chip info",    cmd_accel    },
     { "bus",       "bus [fetch]",                             "next arrivals, or fetch new ones",  cmd_bus      },
-    { "disp",      "disp <clear|test|splash|sleep>",          "e-paper bring-up",                  cmd_disp     },
+    { "disp",      "disp <bus|clear|test|splash>",            "redraw the e-paper",                cmd_disp     },
     { "heap",      "heap",                                    "heap free now and lowest",          cmd_heap     },
     { "led",       "led <on|off|blink> [ms]",                 "user LED mode",                     cmd_led      },
     { "log_level", "log_level [none|error|warn|info|debug]",  "show or set the log level",         cmd_loglevel },
     { "reset",     "reset",                                   "software reset",                    cmd_reset    },
+    { "sleep",     "sleep",                                   "deep sleep until motion",           cmd_sleep    },
     { "tasks",     "tasks",                                   "task state, priority, stack free",  cmd_tasks    },
     { "uptime",    "uptime",                                  "time since boot",                   cmd_uptime   },
     { "version",   "version",                                 "git version, IDF version, build time", cmd_version },

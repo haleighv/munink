@@ -12,10 +12,18 @@ idf_component_register(
          "task_transit.c"
          "spi_bus.c"
          "ssd1680.c"
+         "adxl362.c"
+         "power.c"
+         "task_display.c"
          "../../lib/cli.c"
          "../../lib/gzip.c"
          "../../lib/transit.c"
          "../../lib/fb.c"
+         "../../lib/bus_view.c"
+         "../../lib/fonts/bold16.c"
+         "../../lib/fonts/bold22.c"
+         "../../lib/fonts/bold30.c"
+         "../../lib/fonts/digits72.c"
     INCLUDE_DIRS "." "../../lib"
     REQUIRES esp_driver_gpio
              esp_driver_spi

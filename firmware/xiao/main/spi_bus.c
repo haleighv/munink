@@ -16,6 +16,11 @@
 
 void spi_bus_init(void)
 {
+    /* power_deep_sleep() holds both chip selects high through sleep.
+     * A held pad ignores new settings, so release them first. */
+    gpio_hold_dis(PIN_EPD_CS);
+    gpio_hold_dis(PIN_ACCEL_CS);
+
     /* Accelerometer not attached yet: hold its CS high so it stays off
      * the bus and never drives MISO during display writes */
     gpio_config_t cs = {

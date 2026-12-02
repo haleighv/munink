@@ -45,6 +45,7 @@
 #define CMD_RAM_Y_COUNTER   0x4F
 
 #define UPDATE_FULL         0xF7        /* clock + analog on, load temp + LUT, display, off */
+#define UPDATE_PARTIAL      0xFC        /* same, but display mode 2 (partial LUT) */
 
 static spi_device_handle_t dev;
 
@@ -216,15 +217,38 @@ esp_err_t ssd1680_write_frame(const uint8_t *frame)
     return err;
 }
 
-esp_err_t ssd1680_refresh_full(void)
+esp_err_t ssd1680_write_frames(const uint8_t *frame, const uint8_t *previous)
 {
     if (dev == NULL) {
         return ESP_ERR_INVALID_STATE;
     }
-    const uint8_t mode = UPDATE_FULL;
+    ram_cursor_home();
+    esp_err_t err = cmd_data(CMD_WRITE_RAM_BW, frame, FB_BYTES);
+    if (err == ESP_OK) {
+        ram_cursor_home();
+        err = cmd_data(CMD_WRITE_RAM_RED, previous, FB_BYTES);
+    }
+    return err;
+}
+
+static esp_err_t refresh(uint8_t mode)
+{
+    if (dev == NULL) {
+        return ESP_ERR_INVALID_STATE;
+    }
     cmd_data(CMD_UPDATE_CTRL2, &mode, 1);
     cmd(CMD_MASTER_ACT);
     return wait_busy();
+}
+
+esp_err_t ssd1680_refresh_full(void)
+{
+    return refresh(UPDATE_FULL);
+}
+
+esp_err_t ssd1680_refresh_partial(void)
+{
+    return refresh(UPDATE_PARTIAL);
 }
 
 esp_err_t ssd1680_sleep(void)

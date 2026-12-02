@@ -29,6 +29,7 @@ extern "C" {
 typedef struct {
     bool               valid;       /* at least one good fetch */
     int                last_err;    /* 0 = last fetch OK */
+    uint32_t           attempts;    /* fetches finished, good or bad */
     uint32_t           fetched_ms;  /* uptime of the last good fetch */
     transit_arrivals_s arrivals;
 } transit_result_s;

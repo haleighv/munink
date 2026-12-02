@@ -43,9 +43,15 @@ target_include_directories(transit PUBLIC lib ${cjson_SOURCE_DIR})
 target_link_libraries(transit PUBLIC cjson)
 target_compile_options(transit PRIVATE -Wall -Wextra -Wpedantic)
 
-add_library(fb lib/fb.c)                    # 1-bit framebuffer in SSD1680 RAM layout
+add_library(fb lib/fb.c                     # 1-bit framebuffer in SSD1680 RAM layout
+    lib/fonts/bold16.c lib/fonts/bold22.c lib/fonts/bold30.c lib/fonts/digits72.c)
 target_include_directories(fb PUBLIC lib)
 target_compile_options(fb PRIVATE -Wall -Wextra -Wpedantic)
+
+add_library(bus_view lib/bus_view.c)        # arrivals screen layout
+target_include_directories(bus_view PUBLIC lib)
+target_link_libraries(bus_view PUBLIC fb transit)
+target_compile_options(bus_view PRIVATE -Wall -Wextra -Wpedantic)
 
 # --- Tests: host only ---
 include(CTest)                              # enables testing + ctest
@@ -75,3 +81,7 @@ add_test(NAME test_transit COMMAND test_transit)
 add_executable(test_fb tests/test_fb.c)
 target_link_libraries(test_fb PRIVATE fb unity)
 add_test(NAME test_fb COMMAND test_fb)
+
+add_executable(test_bus_view tests/test_bus_view.c)
+target_link_libraries(test_bus_view PRIVATE bus_view unity)
+add_test(NAME test_bus_view COMMAND test_bus_view)

@@ -16,7 +16,7 @@ static fb_s fb;
 
 void setUp(void)
 {
-    fb_clear(&fb, FB_WHITE);
+    fb_init(&fb, FB_ROT_NATIVE);
 }
 
 void tearDown(void)
@@ -98,6 +98,71 @@ static void test_rect_byte_aligned(void)
     TEST_ASSERT_EQUAL_HEX8(0xFF, fb.buf[3]);
 }
 
+/* --- Landscape: logical (x, y) -> native (127 - y, x) --- */
+
+static void test_landscape_size(void)
+{
+    fb_init(&fb, FB_ROT_LANDSCAPE);
+    TEST_ASSERT_EQUAL_INT(296, fb_width(&fb));
+    TEST_ASSERT_EQUAL_INT(128, fb_height(&fb));
+    fb.rot = FB_ROT_NATIVE;
+}
+
+static void test_landscape_origin_is_native_top_right(void)
+{
+    fb_init(&fb, FB_ROT_LANDSCAPE);
+    fb_set_pixel(&fb, 0, 0, FB_BLACK);                  /* native (127, 0) */
+    TEST_ASSERT_EQUAL_HEX8(0xFE, fb.buf[FB_STRIDE - 1]);
+    fb.rot = FB_ROT_NATIVE;
+}
+
+static void test_landscape_far_corner_is_native_bottom_left(void)
+{
+    fb_init(&fb, FB_ROT_LANDSCAPE);
+    fb_set_pixel(&fb, 295, 127, FB_BLACK);              /* native (0, 295) */
+    TEST_ASSERT_EQUAL_HEX8(0x7F, fb.buf[(FB_HEIGHT - 1) * FB_STRIDE]);
+    fb.rot = FB_ROT_NATIVE;
+}
+
+static void test_landscape_clips_at_296(void)
+{
+    fb_init(&fb, FB_ROT_LANDSCAPE);
+    fb_set_pixel(&fb, 296, 0, FB_BLACK);
+    fb_set_pixel(&fb, 0, 128, FB_BLACK);
+    fb.rot = FB_ROT_NATIVE;
+    test_clear_white_is_all_ones();
+}
+
+/* --- Text --- */
+
+static void test_text_width_adds_glyphs(void)
+{
+    int one = fb_text_width(&font_bold16, "1");
+    TEST_ASSERT_GREATER_THAN(0, one);
+    TEST_ASSERT_EQUAL_INT(3 * one, fb_text_width(&font_bold16, "111"));
+}
+
+static void test_missing_glyph_is_zero_width(void)
+{
+    TEST_ASSERT_EQUAL_INT(0, fb_text_width(&font_digits72, "a"));
+    TEST_ASSERT_EQUAL_INT(fb_text_width(&font_digits72, "9"), fb_text_width(&font_digits72, "9a"));
+}
+
+static void test_draw_text_returns_end_and_inks(void)
+{
+    int end = fb_draw_text(&fb, 10, 10, &font_bold22, "88", FB_BLACK);
+    TEST_ASSERT_EQUAL_INT(10 + fb_text_width(&font_bold22, "88"), end);
+
+    int black = 0;
+    for (int y = 10; y < 10 + font_bold22.height; y++) {
+        for (int x = 10; x < end; x++) {
+            black += (fb_get_pixel(&fb, x, y) == FB_BLACK);
+        }
+    }
+    TEST_ASSERT_GREATER_THAN(20, black);
+    TEST_ASSERT_EQUAL(FB_WHITE, fb_get_pixel(&fb, end + 2, 10));     /* nothing past the end */
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -111,5 +176,12 @@ int main(void)
     RUN_TEST(test_get_matches_set);
     RUN_TEST(test_rect_clips_at_edges);
     RUN_TEST(test_rect_byte_aligned);
+    RUN_TEST(test_landscape_size);
+    RUN_TEST(test_landscape_origin_is_native_top_right);
+    RUN_TEST(test_landscape_far_corner_is_native_bottom_left);
+    RUN_TEST(test_landscape_clips_at_296);
+    RUN_TEST(test_text_width_adds_glyphs);
+    RUN_TEST(test_missing_glyph_is_zero_width);
+    RUN_TEST(test_draw_text_returns_end_and_inks);
     return UNITY_END();
 }

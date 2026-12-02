@@ -1,0 +1,228 @@
+/*
+ * task_display.c
+ *
+ * Display task, see task_display.h.
+ *
+ * Loop: wait on the request queue with a timeout of "time until the next
+ * minute update". A request is handled right away; a timeout means it's
+ * time to refresh the arrivals.
+ *
+ * Refresh: the panel keeps two images, the current one and the one
+ * before it, and a partial refresh only drives the pixels that differ.
+ * So every partial update sends both: `prev` (what's on the glass now)
+ * and the new frame. Full refreshes every FULL_EVERY updates, and after
+ * anything that wasn't the arrivals screen, clean up ghosting.
+ *
+ * Author: Haleigh (haleighv)
+ * Copyright (c) 2026 haleighv
+ * SPDX-License-Identifier: MIT
+ */
+#define LOG_TAG "display"
+#include "task_display.h"
+#include "bus_view.h"
+#include "fb.h"
+#include "log.h"
+#include "splash.h"
+#include "ssd1680.h"
+#include "task_transit.h"
+#include "task_utilities.h"
+#include "task_wifi.h"
+
+#include <string.h>
+
+#include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
+#include "freertos/task.h"
+#include "esp_sleep.h"
+
+#define SPLASH_MIN_MS       10000       /* splash stays up at least this long */
+#define UPDATE_MS           60000       /* refetch + redraw */
+#define WIFI_WAIT_MS        20000
+#define FETCH_WAIT_MS       15000
+#define FULL_EVERY          10          /* partial updates between full refreshes */
+#define REQ_QUEUE_DEPTH     4
+
+static QueueHandle_t req_queue;
+static fb_s          fb;
+static uint8_t       prev[FB_BYTES];    /* what's on the glass now */
+static bool          prev_is_bus;       /* prev is an arrivals screen (partial OK) */
+static uint8_t       partials;
+
+static uint32_t uptime_ms(void)
+{
+    return (uint32_t)(xTaskGetTickCount() * portTICK_PERIOD_MS);
+}
+
+/* --- Public --- */
+
+bool display_request(disp_req_t req)
+{
+    if (req >= DISP_REQ_COUNT || req_queue == NULL) {
+        return false;
+    }
+    uint8_t r = (uint8_t)req;
+    return xQueueSend(req_queue, &r, 0) == pdPASS;
+}
+
+/* --- Panel --- */
+
+/* Wake the panel, draw frame, put it back to sleep */
+static void show(const uint8_t *frame, bool is_bus)
+{
+    bool full = !is_bus || !prev_is_bus || partials >= FULL_EVERY;
+    uint32_t t0 = uptime_ms();
+
+    esp_err_t err = ssd1680_init();
+    if (err == ESP_OK) {
+        if (full) {
+            err = ssd1680_write_frame(frame);
+            if (err == ESP_OK) {
+                err = ssd1680_refresh_full();
+            }
+        } else {
+            err = ssd1680_write_frames(frame, prev);
+            if (err == ESP_OK) {
+                err = ssd1680_refresh_partial();
+            }
+        }
+    }
+    (void)ssd1680_sleep();
+
+    if (err != ESP_OK) {
+        LOG_E("draw failed: %s", esp_err_to_name(err));
+        prev_is_bus = false;        /* unknown glass state: next draw is full */
+        return;
+    }
+    memcpy(prev, frame, FB_BYTES);
+    prev_is_bus = is_bus;
+    partials = full ? 0 : partials + 1;
+    LOG_I("%s refresh in %lu ms", full ? "full" : "partial", (unsigned long)(uptime_ms() - t0));
+}
+
+/* --- Arrivals --- */
+
+static bool wait_for_wifi(void)
+{
+    for (uint32_t waited = 0; !wifi_is_connected(); waited += 250) {
+        if (waited >= WIFI_WAIT_MS) {
+            return false;
+        }
+        vTaskDelay(pdMS_TO_TICKS(250));
+    }
+    return true;
+}
+
+/* Ask for a fetch and wait for its result (good or bad) */
+static void fetch(transit_result_s *r)
+{
+    transit_get(r);
+    uint32_t before = r->attempts;
+
+    if (!transit_request_fetch()) {
+        LOG_W("fetch already pending");
+    }
+    for (uint32_t waited = 0; waited < FETCH_WAIT_MS; waited += 100) {
+        vTaskDelay(pdMS_TO_TICKS(100));
+        transit_get(r);
+        if (r->attempts != before) {
+            return;
+        }
+    }
+    LOG_W("fetch timed out");
+}
+
+static void update_arrivals(uint32_t not_before_ms)
+{
+    transit_result_s r;
+
+    if (!wait_for_wifi()) {
+        bus_view_message(&fb, "No Wi-Fi", "will keep trying");
+    } else {
+        fetch(&r);
+        if (r.valid) {
+            /* Shows the last good fetch even if this one failed; age keeps
+             * the minutes honest */
+            int64_t age_s = (int64_t)(uptime_ms() - r.fetched_ms) / 1000;
+            bus_view_arrivals(&fb, &r.arrivals, age_s);
+        } else {
+            bus_view_message(&fb, "No bus data", "511 fetch failed, retrying");
+        }
+    }
+
+    /* Let the splash finish its 10 s */
+    uint32_t now = uptime_ms();
+    if (now < not_before_ms) {
+        vTaskDelay(pdMS_TO_TICKS(not_before_ms - now));
+    }
+    show(fb.buf, true);
+}
+
+/* --- Task --- */
+
+static void handle(disp_req_t req)
+{
+    switch (req) {
+    case DISP_REQ_BUS:
+        update_arrivals(0);
+        break;
+    case DISP_REQ_CLEAR:
+        fb_init(&fb, FB_ROT_LANDSCAPE);
+        show(fb.buf, false);
+        break;
+    case DISP_REQ_TEST:
+        fb_init(&fb, FB_ROT_LANDSCAPE);
+        fb_fill_rect(&fb, 0, 0, fb_width(&fb), 2, FB_BLACK);
+        fb_fill_rect(&fb, 0, fb_height(&fb) - 2, fb_width(&fb), 2, FB_BLACK);
+        fb_fill_rect(&fb, 0, 0, 2, fb_height(&fb), FB_BLACK);
+        fb_fill_rect(&fb, fb_width(&fb) - 2, 0, 2, fb_height(&fb), FB_BLACK);
+        fb_fill_rect(&fb, 8, 8, 40, 40, FB_BLACK);                          /* top-left */
+        fb_draw_text(&fb, 56, 16, &font_bold22, "top left", FB_BLACK);
+        show(fb.buf, false);
+        break;
+    case DISP_REQ_SPLASH:
+        show(splash_frame, false);
+        break;
+    default:
+        LOG_W("unknown request %d", (int)req);
+        break;
+    }
+}
+
+static void initialize(void)
+{
+    req_queue = xQueueCreate(REQ_QUEUE_DEPTH, sizeof(uint8_t));
+    configASSERT(req_queue != NULL);
+}
+
+void task_display(void *arg)
+{
+    (void)arg;
+
+    initialize();
+    task_sync();
+
+    /* Splash on power-up only: deep sleep wakes go straight to arrivals */
+    uint32_t splash_until = 0;
+    if (esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_UNDEFINED) {
+        show(splash_frame, false);
+        splash_until = uptime_ms() + SPLASH_MIN_MS;
+    }
+    update_arrivals(splash_until);
+
+    uint32_t next_update = uptime_ms() + UPDATE_MS;
+    for (;;) {
+        uint32_t now  = uptime_ms();
+        uint32_t wait = (next_update > now) ? next_update - now : 0;
+
+        uint8_t req;
+        if (xQueueReceive(req_queue, &req, pdMS_TO_TICKS(wait)) == pdPASS) {
+            handle((disp_req_t)req);
+            if (req == DISP_REQ_BUS) {
+                next_update = uptime_ms() + UPDATE_MS;
+            }
+        } else {
+            update_arrivals(0);
+            next_update = uptime_ms() + UPDATE_MS;
+        }
+    }
+}

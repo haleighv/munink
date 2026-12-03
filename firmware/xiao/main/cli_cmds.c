@@ -10,7 +10,7 @@
  * SPDX-License-Identifier: MIT
  */
 #include "cli_cmds.h"
-#include "adxl362.h"
+#include "board.h"
 #include "power.h"
 #include "task_display.h"
 #include "task_led.h"
@@ -228,45 +228,48 @@ static cli_status_t cmd_loglevel(cli_s *cli, int argc, char **argv)
  * from this task (and app_main before the tasks start), so no lock. */
 static cli_status_t cmd_accel(cli_s *cli, int argc, char **argv)
 {
-    esp_err_t err;
+    hal_accel_s *acc = board_accel();
+    adxl362_s *chip = board_adxl362();
+    if (acc == NULL || chip == NULL) {
+        cli_printf(cli, "no accelerometer (see the boot log)\r\n");
+        return CLI_OK;
+    }
 
+    int32_t err;
     if (argc == 2 && strcmp(argv[1], "id") == 0) {
         adxl362_id_s id;
-        err = adxl362_read_id(&id);
-        if (err == ESP_OK) {
+        err = adxl362_read_id(chip, &id);
+        if (err == 0) {
             cli_printf(cli, "devid_ad 0x%02x, devid_mst 0x%02x, part_id 0x%02x, rev_id 0x%02x\r\n",
                        id.devid_ad, id.devid_mst, id.part_id, id.rev_id);
         }
     } else if (argc == 2 && strcmp(argv[1], "status") == 0) {
         uint8_t status;
-        bool activity;
-        err = adxl362_read_status(&status, &activity);
-        if (err == ESP_OK) {
-            cli_printf(cli, "status 0x%02x%s\r\n", status, activity ? ", activity" : "");
+        err = adxl362_read_status(chip, &status);
+        if (err == 0) {
+            cli_printf(cli, "status 0x%02x%s\r\n", status,
+                       (status & ADXL362_STATUS_ACT) ? ", activity" : "");
         }
     } else if (argc == 2 && strcmp(argv[1], "stop") == 0) {
-        err = adxl362_stop();
-        if (err == ESP_OK) {
+        err = hal_accel_stop(acc);
+        if (err == 0) {
             cli_printf(cli, "standby\r\n");
         }
     } else if (argc == 1) {
-        adxl362_xyz_s xyz;
-        err = adxl362_start();
-        if (err == ESP_OK) {
-            err = adxl362_wait_data_ready();
+        hal_accel_sample_s s;
+        err = hal_accel_start(acc);
+        if (err == 0) {
+            err = hal_accel_read(acc, &s);
         }
-        if (err == ESP_OK) {
-            err = adxl362_read_xyz(&xyz);
-        }
-        if (err == ESP_OK) {
-            cli_printf(cli, "x %5d  y %5d  z %5d mg\r\n", xyz.x_mg, xyz.y_mg, xyz.z_mg);
+        if (err == 0) {
+            cli_printf(cli, "x %5d  y %5d  z %5d mg\r\n", s.x_mg, s.y_mg, s.z_mg);
         }
     } else {
         return CLI_ERR_ARGS;
     }
 
-    if (err != ESP_OK) {
-        cli_printf(cli, "accel: %s\r\n", esp_err_to_name(err));
+    if (err != 0) {
+        cli_printf(cli, "accel: %s\r\n", strerror((int)-err));
     }
     return CLI_OK;
 }

@@ -1,14 +1,21 @@
 /*
  * adxl362.h
  *
- * Driver for the Analog Devices ADXL362 3-axis accelerometer (SparkFun
- * breakout SEN-11446) on the shared SPI bus. Used for tap/shake wake:
- * its activity detector pulls INT1 (D0, LP_GPIO0) to wake the C6 from
- * deep sleep while drawing well under a microamp.
+ * Driver for the Analog Devices ADXL362 3-axis accelerometer. Portable:
+ * it talks only through a hal_spi_s and hal_time, and implements the
+ * hal_accel_s interface for wake-on-motion.
+ *
+ * Usage:
+ *     static adxl362_s accel;
+ *     adxl362_init(&accel, spi);        // spi: mode 0, <= 8 MHz
+ *     hal_accel_s *acc = adxl362_accel(&accel);
  *
  * Notes:
- * - SPI only (no I2C on this part). Mode 0, up to 8 MHz.
- * - spi_bus_init() must run first.
+ * - SPI only (no I2C on this part). Mode 0, up to ADXL362_SCK_HZ_MAX.
+ * - No globals: the caller owns the adxl362_s. One task at a time per
+ *   instance; the caller serializes.
+ * - Returns 0 or a negative errno. -ENODEV from init means the ID
+ *   registers didn't match (wiring, or a different part).
  * - Every transaction starts with a command byte: 0x0B read register,
  *   0x0A write register, 0x0D read FIFO. Register reads auto-increment.
  * - Data is 12-bit two's complement, low byte first. The H byte is
@@ -26,13 +33,14 @@
 
 #include <stdbool.h>
 #include <stdint.h>
-#include "esp_err.h"
+#include "hal_accel.h"
+#include "hal_spi.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-#define ADXL362_SCK_HZ          (5 * 1000000UL)     /* SPI max is 8 MHz */
+#define ADXL362_SCK_HZ_MAX      (8 * 1000000UL)
 
 /* SPI commands: first byte of every transaction */
 #define ADXL362_CMD_WRITE_REG   0x0A
@@ -179,51 +187,46 @@ typedef struct {
     uint8_t rev_id;
 } adxl362_id_s;
 
-typedef struct {
-    int16_t x_mg;
-    int16_t y_mg;
-    int16_t z_mg;
-} adxl362_xyz_s;
+typedef struct adxl362_s adxl362_s;
 
 /* --- API --- */
 
-/* Attach to the SPI bus, soft reset, check the ID registers.
- * ESP_ERR_NOT_FOUND if the IDs don't match (wiring). */
-esp_err_t adxl362_init(void);
+/* Bind to spi, soft reset, check the ID registers. -ENODEV on an ID
+ * mismatch; the instance is still bound, so adxl362_read_id() works for
+ * a diagnostic print. */
+int32_t adxl362_init(adxl362_s *dev, hal_spi_s *spi);
+
+/* The generic accelerometer interface for this instance */
+hal_accel_s *adxl362_accel(adxl362_s *dev);
 
 /* Raw register access */
-esp_err_t adxl362_read_reg(uint8_t addr, uint8_t *val);
-esp_err_t adxl362_write_reg(uint8_t addr, uint8_t val);
-
-/* Write ADXL362_SOFT_RESET; the caller waits ADXL362_SOFT_RESET_MS */
-esp_err_t adxl362_soft_reset(void);
+int32_t adxl362_read_reg(adxl362_s *dev, uint8_t addr, uint8_t *val);
+int32_t adxl362_write_reg(adxl362_s *dev, uint8_t addr, uint8_t val);
 
 /* The four ID registers, for the CLI and bring-up */
-esp_err_t adxl362_read_id(adxl362_id_s *id);
+int32_t adxl362_read_id(adxl362_s *dev, adxl362_id_s *id);
 
-/* Measurement mode on (POWER_CTL). Data reads 0 until this is called. */
-esp_err_t adxl362_start(void);
+/* Read STATUS (adxl362_status_t bits). Reading clears a latched activity
+ * interrupt, which releases INT1. */
+int32_t adxl362_read_status(adxl362_s *dev, uint8_t *status);
 
-/* Back to standby, ~10 nA */
-esp_err_t adxl362_stop(void);
+/* The hal_accel_s functions, for callers that want the concrete part:
+ * start/stop measurement, one sample in mg (+/-2 g), and wake-on-motion
+ * (referenced activity on INT1 in wake-up mode, ~270 nA). arm_wake takes
+ * ~400 ms: it lets the reference settle, then clears anything latched. */
+int32_t adxl362_start(adxl362_s *dev);
+int32_t adxl362_stop(adxl362_s *dev);
+int32_t adxl362_read_xyz(adxl362_s *dev, hal_accel_sample_s *s);
+int32_t adxl362_arm_wake(adxl362_s *dev, uint16_t thresh_mg);
 
-/* Poll STATUS until a new sample is ready. ESP_ERR_TIMEOUT after ~250 ms
- * (not measuring?). */
-esp_err_t adxl362_wait_data_ready(void);
+/* ---------------------------------------------------------------------
+ * Internal: allocate one, but don't touch the fields.
+ * --------------------------------------------------------------------- */
 
-/* One X/Y/Z sample in mg (12-bit registers, +/-2 g range) */
-esp_err_t adxl362_read_xyz(adxl362_xyz_s *xyz);
-
-/* Arm wake-on-motion: a change of more than thresh_mg from the resting
- * position latches INT1 high, sampled at ~6 Hz in the part's wake-up mode
- * (~270 nA). INT1 stays high until STATUS is read or the part is reset,
- * so it works as a level wake source. Takes ~400 ms (settles, then clears
- * anything already latched). Call before deep sleep. */
-esp_err_t adxl362_arm_motion_wake(uint16_t thresh_mg);
-
-/* Read STATUS, which also clears a latched activity interrupt.
- * *activity is true if motion was detected since the last read. */
-esp_err_t adxl362_read_status(uint8_t *status, bool *activity);
+struct adxl362_s {
+    hal_accel_s accel;      /* first, so a hal_accel_s * is an adxl362_s * */
+    hal_spi_s  *spi;
+};
 
 #ifdef __cplusplus
 }

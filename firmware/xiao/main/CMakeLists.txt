@@ -1,5 +1,6 @@
-# App sources, plus the portable CLI core shared with the host tests
-# (firmware/lib). Add a .c here when you add a task.
+# App sources, the portable code shared with the host tests (firmware/lib:
+# drivers, CLI core, parsers), and the ESP32 side of the hal interfaces
+# (firmware/port/esp32). Add a .c here when you add a task.
 # cJSON comes from idf_component.yml (ESP-IDF 6 dropped the built-in json).
 idf_component_register(
     SRCS "app_main.c"
@@ -11,10 +12,14 @@ idf_component_register(
          "task_wifi.c"
          "task_transit.c"
          "spi_bus.c"
-         "ssd1680.c"
-         "adxl362.c"
+         "board.c"
          "power.c"
          "task_display.c"
+         "../../lib/drivers/adxl362.c"
+         "../../lib/drivers/ssd1680.c"
+         "../../port/esp32/esp32_gpio.c"
+         "../../port/esp32/esp32_spi.c"
+         "../../port/esp32/esp32_time.c"
          "../../lib/cli.c"
          "../../lib/gzip.c"
          "../../lib/transit.c"
@@ -24,7 +29,7 @@ idf_component_register(
          "../../lib/fonts/bold22.c"
          "../../lib/fonts/bold30.c"
          "../../lib/fonts/digits72.c"
-    INCLUDE_DIRS "." "../../lib"
+    INCLUDE_DIRS "." "../../lib" "../../lib/hal" "../../lib/drivers" "../../port/esp32"
     REQUIRES esp_driver_gpio
              esp_driver_spi
              esp_driver_usb_serial_jtag

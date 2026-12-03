@@ -1,8 +1,9 @@
 /*
  * board.h
  *
- * Pin map for munink on the Seeed XIAO ESP32C6. The one place to change
- * wiring. XIAO pad label in each comment.
+ * munink on the Seeed XIAO ESP32C6: the pin map, and the device instances
+ * built on it. The one place that knows which chip is on which pins;
+ * everything else gets devices from the board_*() calls below.
  *
  * Notes:
  * - Only GPIO0-2 (D0-D2) can wake the chip from deep sleep, so the
@@ -16,6 +17,11 @@
  */
 #ifndef BOARD_H
 #define BOARD_H
+
+#include "adxl362.h"
+#include "esp_err.h"
+#include "hal_accel.h"
+#include "ssd1680.h"
 
 /* Shared SPI bus (SPI2) */
 #define PIN_SPI_SCK         19      /* D8 */
@@ -31,5 +37,27 @@
 /* Accelerometer (ADXL362) */
 #define PIN_ACCEL_CS        23      /* D5 */
 #define PIN_ACCEL_INT1      0       /* D0, LP_GPIO0: deep sleep wake */
+
+/* SPI clocks, under each part's maximum */
+#define EPD_SPI_HZ          (10 * 1000 * 1000)
+#define ACCEL_SPI_HZ        (5 * 1000 * 1000)
+
+/* --- Devices --- */
+
+/* Bring up the SPI bus, the display pins, and both chips. The display is
+ * only bound (no traffic until ssd1680_power_on()). A missing or
+ * miswired accelerometer is logged, and board_accel() then returns NULL;
+ * the board still runs without it. Call once, from app_main. */
+esp_err_t board_init(void);
+
+/* The e-paper controller. Owned by the display task. */
+ssd1680_s *board_epd(void);
+
+/* The wake accelerometer, or NULL if it didn't come up */
+hal_accel_s *board_accel(void);
+
+/* The same part, for chip-specific calls (IDs, raw registers). NULL if it
+ * didn't come up. */
+adxl362_s *board_adxl362(void);
 
 #endif /* BOARD_H */

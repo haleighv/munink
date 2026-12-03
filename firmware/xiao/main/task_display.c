@@ -19,12 +19,12 @@
  */
 #define LOG_TAG "display"
 #include "task_display.h"
+#include "board.h"
 #include "bus_view.h"
 #include "fb.h"
 #include "log.h"
 #include "power.h"
 #include "splash.h"
-#include "ssd1680.h"
 #include "task_transit.h"
 #include "task_utilities.h"
 #include "task_wifi.h"
@@ -73,24 +73,25 @@ static void show(const uint8_t *frame, bool is_bus)
     bool full = !is_bus || !prev_is_bus || partials >= FULL_EVERY;
     uint32_t t0 = uptime_ms();
 
-    esp_err_t err = ssd1680_init();
-    if (err == ESP_OK) {
+    ssd1680_s *epd = board_epd();
+    int32_t err = ssd1680_power_on(epd);
+    if (err == 0) {
         if (full) {
-            err = ssd1680_write_frame(frame);
-            if (err == ESP_OK) {
-                err = ssd1680_refresh_full();
+            err = ssd1680_write_frame(epd, frame);
+            if (err == 0) {
+                err = ssd1680_refresh_full(epd);
             }
         } else {
-            err = ssd1680_write_frames(frame, prev);
-            if (err == ESP_OK) {
-                err = ssd1680_refresh_partial();
+            err = ssd1680_write_frames(epd, frame, prev);
+            if (err == 0) {
+                err = ssd1680_refresh_partial(epd);
             }
         }
     }
-    (void)ssd1680_sleep();
+    (void)ssd1680_sleep(epd);
 
-    if (err != ESP_OK) {
-        LOG_E("draw failed: %s", esp_err_to_name(err));
+    if (err != 0) {
+        LOG_E("draw failed: %s", strerror(-err));
         prev_is_bus = false;        /* unknown glass state: next draw is full */
         return;
     }

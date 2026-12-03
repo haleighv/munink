@@ -9,7 +9,6 @@
  */
 #define LOG_TAG "power"
 #include "power.h"
-#include "adxl362.h"
 #include "board.h"
 #include "log.h"
 
@@ -17,6 +16,8 @@
 #include "esp_sleep.h"
 #include "esp_attr.h"
 #include "esp_system.h"
+
+#include <string.h>
 
 /* Survives deep sleep, cleared on power-on and reset */
 static RTC_DATA_ATTR bool off;
@@ -56,15 +57,20 @@ static void hold_chip_selects(void)
 /* Arm wake-on-motion at thresh_mg, enable the INT1 wake, deep sleep */
 static esp_err_t sleep_until_motion(uint16_t thresh_mg)
 {
-    esp_err_t err = adxl362_arm_motion_wake(thresh_mg);
-    if (err != ESP_OK) {
-        LOG_E("arm accel: %s", esp_err_to_name(err));
-        return err;
+    hal_accel_s *acc = board_accel();
+    if (acc == NULL) {
+        LOG_E("no accelerometer: nothing would wake it");
+        return ESP_ERR_NOT_FOUND;
+    }
+    int32_t rc = hal_accel_arm_wake(acc, thresh_mg);
+    if (rc != 0) {
+        LOG_E("arm accel: %s", strerror(-rc));
+        return ESP_FAIL;
     }
 
     /* ADXL362 INT1 is push-pull and latches high on motion, so a level
      * wake on high needs no pull resistor */
-    err = esp_sleep_enable_ext1_wakeup_io(1ULL << PIN_ACCEL_INT1, ESP_EXT1_WAKEUP_ANY_HIGH);
+    esp_err_t err = esp_sleep_enable_ext1_wakeup_io(1ULL << PIN_ACCEL_INT1, ESP_EXT1_WAKEUP_ANY_HIGH);
     if (err != ESP_OK) {
         LOG_E("ext1 wake: %s", esp_err_to_name(err));
         return err;

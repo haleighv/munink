@@ -53,6 +53,20 @@ target_include_directories(bus_view PUBLIC lib)
 target_link_libraries(bus_view PUBLIC fb transit)
 target_compile_options(bus_view PRIVATE -Wall -Wextra -Wpedantic)
 
+# --- Drivers: portable, talk only through lib/hal interfaces ---
+add_library(hal INTERFACE)                  # header-only interfaces (spi, gpio, time, accel)
+target_include_directories(hal INTERFACE lib/hal)
+
+add_library(adxl362 lib/drivers/adxl362.c)  # accelerometer, wake on motion
+target_include_directories(adxl362 PUBLIC lib/drivers)
+target_link_libraries(adxl362 PUBLIC hal)
+target_compile_options(adxl362 PRIVATE -Wall -Wextra -Wpedantic)
+
+add_library(ssd1680 lib/drivers/ssd1680.c)  # e-paper controller
+target_include_directories(ssd1680 PUBLIC lib/drivers)
+target_link_libraries(ssd1680 PUBLIC hal)
+target_compile_options(ssd1680 PRIVATE -Wall -Wextra -Wpedantic)
+
 # --- Tests: host only ---
 include(CTest)                              # enables testing + ctest
 FetchContent_Declare(unity
@@ -85,3 +99,16 @@ add_test(NAME test_fb COMMAND test_fb)
 add_executable(test_bus_view tests/test_bus_view.c)
 target_link_libraries(test_bus_view PRIVATE bus_view unity)
 add_test(NAME test_bus_view COMMAND test_bus_view)
+
+# Driver tests: fake parts behind the hal interfaces, fake time
+add_library(fake_time tests/fake_time.c)
+target_include_directories(fake_time PUBLIC tests)
+target_link_libraries(fake_time PUBLIC hal)
+
+add_executable(test_adxl362 tests/test_adxl362.c)
+target_link_libraries(test_adxl362 PRIVATE adxl362 fake_time unity)
+add_test(NAME test_adxl362 COMMAND test_adxl362)
+
+add_executable(test_ssd1680 tests/test_ssd1680.c)
+target_link_libraries(test_ssd1680 PRIVATE ssd1680 fake_time unity)
+add_test(NAME test_ssd1680 COMMAND test_ssd1680)

@@ -10,11 +10,10 @@
  * SPDX-License-Identifier: MIT
  */
 #define LOG_TAG "main"
+#include "board.h"
 #include "log.h"
 #include "power.h"
-#include "spi_bus.h"
 #include "task_init.h"
-#include "adxl362.h"
 
 #include "esp_app_desc.h"
 #include "esp_err.h"
@@ -33,12 +32,10 @@ void app_main(void)
     }
     ESP_ERROR_CHECK(err);
 
-    /* Shared by the display and accelerometer drivers */
-    spi_bus_init();
-
-    err = adxl362_init();
+    /* SPI bus, display, accelerometer */
+    err = board_init();
     if (err != ESP_OK) {
-        LOG_E("accel init failed: %s", esp_err_to_name(err));
+        LOG_E("board init failed: %s", esp_err_to_name(err));
     }
 
     task_init_run();

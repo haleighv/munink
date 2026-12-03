@@ -57,11 +57,20 @@ docs/                   roadmap
 hardware/cad/           enclosure (CadQuery source, STEP files, renders)
 firmware/
 ├── CMakeLists.txt      host build: lib/ + unit tests
-├── lib/                portable code (no HAL, no RTOS)
-├── tests/              host unit tests (Unity)
+├── lib/                portable code (no ESP-IDF, no RTOS)
+│   ├── hal/            interfaces: spi, gpio, time, accel
+│   └── drivers/        adxl362, ssd1680: talk only through hal/
+├── port/esp32/         ESP-IDF implementations of the hal interfaces
+├── tests/              host unit tests (Unity), fake parts behind hal/
 ├── scripts/            build, flash, monitor, test
 └── xiao/               ESP-IDF project for the board
-    └── main/           tasks, CLI commands, app_main
+    └── main/           board.c (device instances), tasks, CLI, app_main
+
+Drivers follow one pattern: the caller owns the instance, `x_init(dev,
+bus...)` binds it (no globals), calls return 0 or a negative errno, and a
+driver that implements a generic interface (`hal_accel_s`) embeds it as
+its first member. `board.c` is the only file that knows which chip is on
+which pins.
 ```
 
 ## Setup

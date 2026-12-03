@@ -22,6 +22,7 @@
 #include "bus_view.h"
 #include "fb.h"
 #include "log.h"
+#include "power.h"
 #include "splash.h"
 #include "ssd1680.h"
 #include "task_transit.h"
@@ -33,7 +34,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
-#include "esp_sleep.h"
+#include "esp_system.h"
 
 #define SPLASH_MIN_MS       10000       /* splash stays up at least this long */
 #define UPDATE_MS           60000       /* refetch + redraw */
@@ -182,6 +183,16 @@ static void handle(disp_req_t req)
     case DISP_REQ_SPLASH:
         show(splash_frame, false);
         break;
+    case DISP_REQ_OFF:
+        /* E-paper keeps its image unpowered, so say it's off rather than
+         * leave stale arrivals on the glass */
+        bus_view_message(&fb, "Off", "shake to turn on");
+        show(fb.buf, false);
+        if (power_shutdown() != ESP_OK) {
+            bus_view_message(&fb, "Shutdown failed", "see the log");
+            show(fb.buf, false);
+        }
+        break;
     default:
         LOG_W("unknown request %d", (int)req);
         break;
@@ -201,9 +212,10 @@ void task_display(void *arg)
     initialize();
     task_sync();
 
-    /* Splash on power-up only: deep sleep wakes go straight to arrivals */
+    /* Splash on power-up (or turning on after "shutdown"); tap wakes go
+     * straight to arrivals */
     uint32_t splash_until = 0;
-    if (esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_UNDEFINED) {
+    if (esp_reset_reason() != ESP_RST_DEEPSLEEP || power_was_off()) {
         show(splash_frame, false);
         splash_until = uptime_ms() + SPLASH_MIN_MS;
     }

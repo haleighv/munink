@@ -17,6 +17,7 @@
 #ifndef POWER_H
 #define POWER_H
 
+#include <stdbool.h>
 #include "esp_err.h"
 
 #ifdef __cplusplus
@@ -27,12 +28,25 @@ extern "C" {
  * more sensitive; too low and a passing truck wakes it. */
 #define POWER_WAKE_THRESH_MG    150
 
+/* Shake needed to turn it back on after "shutdown", in mg. A deliberate
+ * pick-up-and-shake; bumps and door slams stay under it. */
+#define POWER_SHAKE_THRESH_MG   500
+
 /* Log why we booted (cold boot, reset, or motion). Call early in app_main. */
 void power_log_wake(void);
 
 /* Arm the accelerometer, enable the INT1 wake, and enter deep sleep.
  * Does not return on success; returns the error if arming failed. */
 esp_err_t power_deep_sleep(void);
+
+/* Off: deep sleep until a hard shake (POWER_SHAKE_THRESH_MG). Does not
+ * return on success. Call from the display task (task_display does, after
+ * drawing the off screen) so the panel isn't mid-refresh. */
+esp_err_t power_shutdown(void);
+
+/* True on the boot after a shutdown, so the display can treat it like a
+ * power-on (splash) rather than a tap wake */
+bool power_was_off(void);
 
 #ifdef __cplusplus
 }

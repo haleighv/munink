@@ -184,7 +184,7 @@ static cli_status_t cmd_disp(cli_s *cli, int argc, char **argv)
         return CLI_ERR_ARGS;
     }
     for (int i = 0; i < DISP_REQ_COUNT; i++) {
-        if (strcmp(argv[1], names[i]) == 0) {
+        if (names[i] != NULL && strcmp(argv[1], names[i]) == 0) {   /* OFF is "shutdown" */
             cli_printf(cli, display_request((disp_req_t)i) ? "queued\r\n" : "display busy\r\n");
             return CLI_OK;
         }
@@ -284,6 +284,16 @@ static cli_status_t cmd_sleep(cli_s *cli, int argc, char **argv)
     return CLI_OK;
 }
 
+/* Queued to the display task, which draws the off screen and then shuts
+ * down, so a refresh in progress finishes first. Back on: a hard shake. */
+static cli_status_t cmd_shutdown(cli_s *cli, int argc, char **argv)
+{
+    (void)argc;
+    (void)argv;
+    cli_printf(cli, display_request(DISP_REQ_OFF) ? "shutting down\r\n" : "display busy, try again\r\n");
+    return CLI_OK;
+}
+
 static cli_status_t cmd_reset(cli_s *cli, int argc, char **argv)
 {
     (void)argc;
@@ -303,6 +313,7 @@ const cli_cmd_s cli_cmds[] = {
     { "led",       "led <on|off|blink> [ms]",                 "user LED mode",                     cmd_led      },
     { "log_level", "log_level [none|error|warn|info|debug]",  "show or set the log level",         cmd_loglevel },
     { "reset",     "reset",                                   "software reset",                    cmd_reset    },
+    { "shutdown",  "shutdown",                                "off until shaken, shows an off screen", cmd_shutdown },
     { "sleep",     "sleep",                                   "deep sleep until motion",           cmd_sleep    },
     { "tasks",     "tasks",                                   "task state, priority, stack free",  cmd_tasks    },
     { "uptime",    "uptime",                                  "time since boot",                   cmd_uptime   },

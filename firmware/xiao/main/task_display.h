@@ -32,6 +32,7 @@ typedef enum {
     DISP_REQ_CLEAR,         /* all white */
     DISP_REQ_TEST,          /* frame + corner squares */
     DISP_REQ_SPLASH,
+    DISP_REQ_OFF,           /* draw the off screen, then power_shutdown() */
     DISP_REQ_COUNT
 } disp_req_t;
 

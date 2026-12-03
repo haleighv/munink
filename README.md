@@ -2,7 +2,9 @@
 
 See when the next bus is coming!
 
-E-ink display for Muni arrival time using a Seeed XIAO ESP32C6. Flow: tap to wake, fetch arrivals from 511.org, update display, go back to sleep.
+E-ink display for Muni arrival times, in a 3D-printed bus, on a Seeed XIAO ESP32C6. Tap it to wake, it fetches arrivals from 511.org and shows them, then it goes back to sleep.
+
+Working prototype. See [docs/ROADMAP.md](docs/ROADMAP.md) for what's next.
 
 ## Hardware
 
@@ -11,8 +13,31 @@ E-ink display for Muni arrival time using a Seeed XIAO ESP32C6. Flow: tap to wak
 | Seeed XIAO ESP32C6 | ESP32-C6 rev v0.2, 4 MB flash, USB-C is USB-Serial/JTAG |
 | Good Display GDEY029T94 | 2.9" e-paper, 296x128, SSD1680, partial refresh ~0.3 s |
 | Good Display DESPI-C02 | 24-pin FPC adapter with the panel's boost circuit |
-| SparkFun ADXL362 breakout | Wake-on-motion accelerometer, ~270 nA |
-| 3.7 V LiPo, ~1000 mAh | Protected cell; XIAO charges at 100 mA, no over-discharge cutoff |
+| SparkFun ADXL362 breakout (SEN-11446) | Wake-on-motion accelerometer, ~270 nA |
+| 3.7 V LiPo, 600 mAh (603040) | 6 x 30 x 40 mm. Use a protected cell: the XIAO charges at 100 mA but has no over-discharge cutoff |
+| USB-C panel breakout | In the rear bumper, for charging only (V to 5V, G to GND). The XIAO's own USB-C is for flashing |
+| 20 x 55 mm protoboard | XIAO and accelerometer socketed, plus the resistors below |
+| Printed enclosure | `hardware/cad/`, see its README |
+
+### Wiring
+
+| XIAO | Goes to |
+| --- | --- |
+| D8 (GPIO 19) | SPI SCK: DESPI SCK, ADXL362 SCLK |
+| D10 (GPIO 18) | SPI MOSI: DESPI SDI, ADXL362 MOSI |
+| D9 (GPIO 20) | SPI MISO: ADXL362 only |
+| D3 (GPIO 21) | DESPI CS |
+| D4 (GPIO 22) | DESPI D/C |
+| D6 (GPIO 16) | DESPI RES |
+| D7 (GPIO 17) | DESPI BUSY |
+| D5 (GPIO 23) | ADXL362 CS, with a 10k pull-up to 3V3 |
+| D0 (GPIO 0) | ADXL362 INT1 (deep sleep wake) |
+| D1 (GPIO 1) | Battery sense: BAT+ to 1M to D1 to 1M to GND, 0.1 uF D1 to GND |
+| 3V3 / GND | DESPI, ADXL362 |
+| 5V | USB-C breakout V |
+| BAT+ / BAT- pads | LiPo, through a JST-PH pigtail |
+
+`board.h` is the pin map in code. D2 is the only free pin.
 
 ### XIAO pins worth knowing
 
@@ -28,6 +53,8 @@ ESP-IDF doesn't know about the RF switch; `task_wifi.c` sets it up.
 ## Layout
 
 ```
+docs/                   roadmap
+hardware/cad/           enclosure (CadQuery source, STEP files, renders)
 firmware/
 ├── CMakeLists.txt      host build: lib/ + unit tests
 ├── lib/                portable code (no HAL, no RTOS)
@@ -76,6 +103,11 @@ Type `?` in the monitor for the list.
 
 | Command | Does |
 | --- | --- |
+| `bus [fetch]` | last arrivals, or fetch new ones |
+| `disp <bus\|clear\|test\|splash>` | redraw the e-paper |
+| `accel [id\|status\|stop]` | one x/y/z sample in mg, or chip info |
+| `sleep` | deep sleep until a tap |
+| `shutdown` | "Off" screen, deep sleep until a hard shake |
 | `version` | git version, IDF version, build time |
 | `uptime` | time since boot |
 | `tasks` | task state, priority, free stack |
@@ -126,18 +158,22 @@ The ESP32-C6 ROM has miniz's inflate (`tinfl`), exposed by ESP-IDF as `#include 
 
 ISIZE sizes the output buffer. `tinfl_decompress_mem_to_mem()` keeps an ~11 KB decompressor on the stack, so the calling task needs room for it.
 
-## Power plan
+## Power
 
-- Deep sleep on the XIAO is ~15 µA. A battery divider on the board would add ~10 µA, so gate it or use big resistors.
-- Wake on tap (ADXL362 INT1 to an LP GPIO), connect Wi-Fi with a cached channel and BSSID, fetch, partial refresh, sleep.
+- `sleep`: the ADXL362 watches for motion in its wake-up mode (~6 samples a second) and raises INT1 on a change over `POWER_WAKE_THRESH_MG` (150 mg). INT1 wakes the C6 through ext1. Waking is a reboot that goes straight to arrivals.
+- `shutdown`: draws an "Off" screen, then the same sleep at `POWER_SHAKE_THRESH_MG` (500 mg), so only a deliberate shake turns it back on. That boot shows the splash, like a power-on.
+- Both chip selects are held high through deep sleep so the floating SPI lines can't clock a write into either part.
+- Expected sleep current is about 20 uA: XIAO ~15 uA, accelerometer under 1 uA, battery divider ~2 uA. Not measured yet.
 - Wake time is mostly Wi-Fi connect and the TLS handshake. Decompressing and parsing 3 KB is around a millisecond.
 
 ## Status
 
 - [x] Hello world, Wi-Fi station
 - [x] Task layout, LED, Wi-Fi with reconnect, CLI
-- [ ] Fetch and parse arrivals (gzip, cJSON)
-- [ ] SSD1680 display driver
-- [ ] ADXL362 tap-to-wake
-- [ ] Deep sleep and power measurement
-- [ ] Enclosure
+- [x] Fetch and parse arrivals (gzip, cJSON)
+- [x] SSD1680 display driver, splash, arrivals screen
+- [x] ADXL362 driver, tap-to-wake deep sleep
+- [x] `shutdown` with shake to turn on
+- [x] Enclosure, protoboard build
+- [ ] Sleep current measurement
+- [ ] Everything in [docs/ROADMAP.md](docs/ROADMAP.md)

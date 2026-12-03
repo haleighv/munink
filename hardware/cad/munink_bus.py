@@ -1,0 +1,235 @@
+"""
+munink bus enclosure, two printed parts:
+  shell  - display side, roof, ends, floor; open on the far side
+  cover  - far side panel, screws on with 4 x M3 into heat-set inserts
+
+Axes (mm): X = length, 0 at the front bumper, 140 at the rear.
+           Y = depth, 0 = display face, 40 = far-side face.
+           Z = height, 0 = bottom of the wheels.
+"""
+import cadquery as cq
+
+# --- Overall ---
+L, D = 140.0, 40.0
+Z_BOT, Z_ROOF = 6.0, 57.0          # body bottom / roof (wheels go below Z_BOT)
+WALL = 2.0
+COVER_T = 3.0
+Y_SPLIT = D - COVER_T              # shell/cover joint (37)
+Z_FLOOR = Z_BOT + WALL             # inside floor (8)
+
+# Side profile (X, Z): front rake from (0,24) to (12,57)
+PROFILE = [(0, Z_BOT), (L, Z_BOT), (L, Z_ROOF), (12, Z_ROOF), (0, 24)]
+FILLETS = {(0, Z_BOT): 3, (L, Z_BOT): 3, (L, Z_ROOF): 5, (12, Z_ROOF): 6, (0, 24): 2}
+
+# --- E-paper GDEY029T94: outline 79.0 x 36.7 x 1.2, active 66.896 x 29.056 ---
+PANEL_X0, PANEL_Z0 = 30.0, 17.0    # panel outline bottom-front corner (ribbon at the rear end)
+PANEL_W, PANEL_H, PANEL_T = 79.0, 36.7, 1.2
+AA_OFF_X = 3.6                     # active area from the panel's non-ribbon edge (assumed)
+AA_W, AA_H = 66.896, 29.056
+AA_OFF_Z = (PANEL_H - AA_H) / 2    # active area is centered top/bottom
+WIN_MARGIN = 0.5                   # window overlaps the active area's border by this
+RIB_CLR, RIB_W, RIB_H = 0.25, 1.2, 1.6
+FPC_GAP = 22.0                     # gap in the rear rib for the ribbon
+
+# --- USB-C panel breakout (same part as the CAN enclosure) ---
+USB_Y = D / 2 - 1.5                # centered on the shell's inside (2..37)
+USB_RECESS = (20.5, 7.2, 1.6)      # Y width, Z height, depth
+USB_CUT = (12.5, 5.3)
+USB_HOLE_D, USB_HOLE_DX, USB_HOLE_DEPTH = 1.7, 8.39, 4.0
+USB_BOSS_T = 4.0                   # extra rear-wall thickness behind the plate
+
+# --- Screw posts: M3 heat-set inserts (D5 x L4) ---
+POSTS = [(10, 16), (20, 47), (128, 26), (128, 47)]   # (X, Z)
+POST_D, INSERT_D, INSERT_DEPTH = 8.0, 4.2, 9.0   # deep enough for M3 x 8
+SCREW_D, CBORE_D, CBORE_DEPTH = 3.4, 6.4, 1.5
+
+# --- Wheels and details ---
+WHEELS_X, WHEEL_R, WHEEL_Z = (38.0, 114.0), 8.0, 8.0
+ARCH_R, GROOVE = 10.0, 0.8         # groove = depth of recessed details
+LIP_IN, LIP_W, LIP_H = 2.2, 1.2, 1.5
+
+
+def profile_solid(y0, y1):
+    """Body side profile extruded from y0 to y1, corners filleted."""
+    s = (cq.Workplane("XZ").polyline(PROFILE).close()
+         .extrude(-(y1 - y0)).translate((0, y0, 0)))
+    for (x, z), r in FILLETS.items():
+        s = s.edges(cq.selectors.BoxSelector((x - .1, y0 - 1, z - .1), (x + .1, y1 + 1, z + .1))).fillet(r)
+    return s
+
+
+def box(x0, x1, y0, y1, z0, z1):
+    return cq.Workplane("XY").box(x1 - x0, y1 - y0, z1 - z0, centered=False).translate((x0, y0, z0))
+
+
+def cyl_y(x, z, r, y0, y1):
+    return cq.Workplane("XZ").circle(r).extrude(-(y1 - y0)).translate((x, y0, z))
+
+
+def face_cut(x0, x1, z0, z1, face_y, depth=GROOVE):
+    """Recess on a side face (face_y = 0 or D)."""
+    y0 = 0 if face_y == 0 else D - depth
+    return box(x0, x1, y0 - .01, y0 + depth + .01, z0, z1)
+
+
+def groove_rect(x0, x1, z0, z1, face_y, w=GROOVE):
+    """Outline groove (like a door or window frame)."""
+    outer = face_cut(x0, x1, z0, z1, face_y)
+    inner = face_cut(x0 + w, x1 - w, z0 + w, z1 - w, face_y)
+    return outer.cut(inner)
+
+
+def wheel_feet(y0, y1):
+    """The part of each wheel below the body: the bus stands on these."""
+    feet = None
+    for x in WHEELS_X:
+        w = cyl_y(x, WHEEL_Z, WHEEL_R, y0, y1).intersect(box(x - 10, x + 10, y0, y1, 0, Z_BOT + 0.5))
+        feet = w if feet is None else feet.union(w)
+    return feet
+
+
+def wheel_details(face_y):
+    """Arch groove (ring between wheel and arch, above the body bottom) and hub."""
+    cuts = None
+    y0 = 0 if face_y == 0 else D - 1.0
+    for x in WHEELS_X:
+        ring = cyl_y(x, WHEEL_Z, ARCH_R, y0 - .01, y0 + 1.01).cut(cyl_y(x, WHEEL_Z, WHEEL_R, y0 - 1, y0 + 2))
+        ring = ring.intersect(box(x - 12, x + 12, y0 - 1, y0 + 2, Z_BOT, Z_BOT + 20))
+        hub_y0 = 0 if face_y == 0 else D - 0.6
+        hub = cyl_y(x, WHEEL_Z, 3.5, hub_y0 - .01, hub_y0 + 0.61)
+        c = ring.union(hub)
+        cuts = c if cuts is None else cuts.union(c)
+    return cuts
+
+
+def rake_cut(z0, z1, y0, y1, depth=GROOVE):
+    """Recess on the raked windshield face between heights z0 and z1."""
+    (xa, za), (xb, zb) = (0, 24), (12, Z_ROOF)
+    import math
+    ang = math.degrees(math.atan2(xb - xa, zb - za))       # lean back from vertical
+    zc = (z0 + z1) / 2
+    xc = xa + (xb - xa) * (zc - za) / (zb - za)
+    slant = (z1 - z0) / math.cos(math.radians(ang))
+    b = (cq.Workplane("XY").box(2 * depth, y1 - y0, slant)
+         .rotate((0, 0, 0), (0, 1, 0), ang)
+         .translate((xc, (y0 + y1) / 2, zc)))
+    return b
+
+
+# ---------------- Shell ----------------
+cavity = (cq.Workplane("XZ").polyline(PROFILE).close().offset2D(-WALL, kind="intersection")
+          .extrude(-(Y_SPLIT - WALL + 1)).translate((0, WALL, 0)))
+shell = profile_solid(0, Y_SPLIT).cut(cavity)
+
+# Roof fairing
+# Trapezoid section: the display-side face slopes at 45 deg so it prints without support
+fairing = (cq.Workplane("YZ").polyline([(0.8, Z_ROOF - 1), (36.0, Z_ROOF - 1), (36.0, Z_ROOF), (33.0, Z_ROOF + 4),
+                                        (5.8, Z_ROOF + 4), (0.8, Z_ROOF - 1)]).close()
+           .extrude(104).translate((22, 0, 0)))
+fairing = fairing.edges(">Z").fillet(1.5)
+shell = shell.union(fairing)
+
+# Wheels
+shell = shell.union(wheel_feet(0, Y_SPLIT)).cut(wheel_details(0))
+
+# Display window, chamfered on the outside
+win_x0 = PANEL_X0 + AA_OFF_X - WIN_MARGIN
+win_x1 = PANEL_X0 + AA_OFF_X + AA_W + WIN_MARGIN
+win_z0 = PANEL_Z0 + AA_OFF_Z - WIN_MARGIN
+win_z1 = PANEL_Z0 + AA_OFF_Z + AA_H + WIN_MARGIN
+window =(cq.Workplane("XZ").center(win_x0 - 0.8, win_z0 - 0.8)
+          .rect(win_x1 - win_x0 + 1.6, win_z1 - win_z0 + 1.6, centered=False)
+          .workplane(offset=-0.8).center(0.8, 0.8)
+          .rect(win_x1 - win_x0, win_z1 - win_z0, centered=False)
+          .loft().translate((0, -0.01, 0)))
+window = window.union(box(win_x0, win_x1, 0.5, WALL + .1, win_z0, win_z1))
+shell = shell.cut(window)
+
+# Panel locating ribs on the inside of the display wall
+px0, px1 = PANEL_X0 - RIB_CLR, PANEL_X0 + PANEL_W + RIB_CLR
+pz0, pz1 = PANEL_Z0 - RIB_CLR, PANEL_Z0 + PANEL_H + RIB_CLR
+ry0, ry1 = WALL - .01, WALL + RIB_H
+zc = (pz0 + pz1) / 2
+ribs = (box(px0 - RIB_W, px1 + RIB_W, ry0, ry1, pz0 - RIB_W, pz0)                      # bottom
+        .union(box(px0 - RIB_W, px1 + RIB_W, ry0, ry1, pz1, min(pz1 + RIB_W, Z_ROOF - WALL)))  # top
+        .union(box(px0 - RIB_W, px0, ry0, ry1, pz0, pz1))                              # front end
+        .union(box(px1, px1 + RIB_W, ry0, ry1, pz0, zc - FPC_GAP / 2))                 # rear end, split
+        .union(box(px1, px1 + RIB_W, ry0, ry1, zc + FPC_GAP / 2, pz1)))                 # for the ribbon
+shell = shell.union(ribs)
+
+# Screw posts with insert holes (open toward the cover)
+for x, z in POSTS:
+    post = cyl_y(x, z, POST_D / 2, WALL - .5, Y_SPLIT)
+    shell = shell.union(post)
+for x, z in POSTS:
+    shell = shell.cut(cyl_y(x, z, INSERT_D / 2, Y_SPLIT - INSERT_DEPTH, Y_SPLIT + .1))
+
+# USB-C faceplate in the rear bumper
+rw, rh, rd = USB_RECESS
+# Runs from the display wall so it has no underside when the shell prints display face down
+boss = box(L - WALL - USB_BOSS_T, L - WALL + .01, WALL - .01, USB_Y + rw / 2 + 2, Z_FLOOR - .01, Z_FLOOR + rh + 2)
+shell = shell.union(boss)
+shell = shell.cut(box(L - rd, L + .1, USB_Y - rw / 2, USB_Y + rw / 2, Z_FLOOR, Z_FLOOR + rh))
+cw, ch = USB_CUT
+shell = shell.cut(box(L - WALL - USB_BOSS_T - .1, L, USB_Y - cw / 2, USB_Y + cw / 2, Z_FLOOR, Z_FLOOR + ch))
+for s in (-1, 1):
+    hole = (cq.Workplane("YZ").circle(USB_HOLE_D / 2).extrude(USB_HOLE_DEPTH + .1)
+            .translate((L - rd - USB_HOLE_DEPTH, USB_Y + s * USB_HOLE_DX, Z_FLOOR + 3.4)))
+    shell = shell.cut(hole)
+
+# Display-side details (all recessed, so the face prints flat)
+shell = shell.cut(groove_rect(12, 27, 7.5, 49, 0))                  # two-leaf front door
+shell = shell.cut(face_cut(19.1, 19.9, 8.3, 48.2, 0))               # door split
+shell = shell.cut(groove_rect(112, 132, 33, 50, 0))                 # rear window
+for z in (21.5, 24.5, 27.5):
+    shell = shell.cut(face_cut(112, 132, z, z + 0.8, 0))            # engine louvers
+
+# Front: windshield, sign, headlights
+shell = shell.cut(rake_cut(30, 48.5, 4, 33))
+shell = shell.cut(rake_cut(50.5, 54, 7, 30))
+for y0, y1 in ((4, 11), (26, 33)):
+    shell = shell.cut(box(-.1, GROOVE, y0, y1, 10, 14))
+shell = shell.cut(box(-.1, GROOVE, 3, 34, 16.5, 17.3))              # bumper line
+
+# Rear: back window and tail lights
+shell = shell.cut(box(L - GROOVE, L + .1, 6, 31, 38, 51))
+for y0, y1 in ((3, 6), (31, 34)):
+    shell = shell.cut(box(L - GROOVE, L + .1, y0, y1, 26, 35))
+
+# ---------------- Cover ----------------
+cover = profile_solid(Y_SPLIT, D).union(wheel_feet(Y_SPLIT, D))
+
+# Locating lip that sits just inside the shell walls
+inner = cq.Workplane("XZ").polyline(PROFILE).close().offset2D(-LIP_IN)
+inner2 = cq.Workplane("XZ").polyline(PROFILE).close().offset2D(-(LIP_IN + LIP_W))
+lip = (inner.extrude(LIP_H).translate((0, Y_SPLIT, 0))
+       .cut(inner2.extrude(LIP_H + 1).translate((0, Y_SPLIT + .5, 0))))
+lip = lip.cut(box(L - WALL - USB_BOSS_T - 1, L, 0, D, Z_FLOOR - 1, Z_FLOOR + rh + 3))   # clear the USB boss
+for x, z in POSTS:
+    lip = lip.cut(cyl_y(x, z, POST_D / 2 + 0.6, Y_SPLIT - 5, Y_SPLIT + 1))
+cover = cover.union(lip)
+
+for x, z in POSTS:
+    cover = cover.cut(cyl_y(x, z, SCREW_D / 2, Y_SPLIT - 5, D + 1))
+    cover = cover.cut(cyl_y(x, z, CBORE_D / 2, D - CBORE_DEPTH, D + 1))
+
+cover = cover.cut(wheel_details(D))
+for i in range(5):                                                  # window bays
+    x0 = 24 + i * 20.5
+    cover = cover.cut(groove_rect(x0, x0 + 18.5, 30, 50, D))
+
+if __name__ == "__main__":
+    import sys
+    out = sys.argv[1] if len(sys.argv) > 1 else "."
+    cq.exporters.export(shell, f"{out}/munink_bus_shell.step")
+    cq.exporters.export(cover, f"{out}/munink_bus_cover.step")
+    asm = (cq.Assembly(name="munink_bus")
+           .add(shell, name="shell", color=cq.Color(0.88, 0.86, 0.82))
+           .add(cover, name="cover", color=cq.Color(0.84, 0.82, 0.78)))
+    asm.save(f"{out}/munink_bus_assembly.step")
+    cq.exporters.export(shell, f"{out}/munink_bus_shell.stl", tolerance=0.05, angularTolerance=0.2)
+    cq.exporters.export(cover, f"{out}/munink_bus_cover.stl", tolerance=0.05, angularTolerance=0.2)
+    for n, s in (("shell", shell), ("cover", cover)):
+        bb = s.val().BoundingBox()
+        print(n, "valid", s.val().isValid(), "bbox", [round(v, 2) for v in (bb.xmin, bb.xmax, bb.ymin, bb.ymax, bb.zmin, bb.zmax)],
+              "vol", round(s.val().Volume() / 1000, 1), "cm3")

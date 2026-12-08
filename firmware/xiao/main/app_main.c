@@ -12,7 +12,9 @@
 #define LOG_TAG "main"
 #include "board.h"
 #include "log.h"
+#include "mode.h"
 #include "power.h"
+#include "settings.h"
 #include "task_init.h"
 
 #include "esp_app_desc.h"
@@ -32,11 +34,14 @@ void app_main(void)
     }
     ESP_ERROR_CHECK(err);
 
-    /* SPI bus, display, accelerometer */
+    /* RF switch, SPI bus, display, accelerometer, settings store */
     err = board_init();
     if (err != ESP_OK) {
         LOG_E("board init failed: %s", esp_err_to_name(err));
     }
+
+    settings_init(board_kvs());
+    mode_init();                        /* normal, or setup if settings are missing */
 
     task_init_run();
 }

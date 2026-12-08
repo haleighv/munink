@@ -18,22 +18,19 @@
 #define LOG_TAG "wifi"
 #include "task_wifi.h"
 #include "log.h"
-#include "secrets.h"
+#include "settings.h"
 #include "task_led.h"
 #include "task_utilities.h"
 
+#include <stdio.h>
 #include <string.h>
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
 #include "freertos/task.h"
-#include "driver/gpio.h"
 #include "esp_event.h"
 #include "esp_netif.h"
 #include "esp_wifi.h"
-
-#define RF_SW_EN_PIN        GPIO_NUM_3      /* RF switch power, active low */
-#define RF_SW_SEL_PIN       GPIO_NUM_14     /* low = onboard antenna, high = U.FL */
 
 #define BACKOFF_MIN_MS      1000
 #define BACKOFF_MAX_MS      30000
@@ -46,6 +43,7 @@ static EventGroupHandle_t events;
 static volatile bool      connected;
 static volatile uint32_t  ip_addr;
 static uint32_t           reconnects;
+static char               ssid[CONFIG_SSID_MAX + 1];
 
 /* --- Event handler (default event loop task, keep short) --- */
 
@@ -83,7 +81,7 @@ void wifi_get_status(wifi_status_s *out)
     out->connected  = connected;
     out->ip         = ip_addr;
     out->reconnects = reconnects;
-    strncpy(out->ssid, WIFI_SSID, sizeof(out->ssid) - 1);
+    strncpy(out->ssid, ssid, sizeof(out->ssid) - 1);
 
     wifi_ap_record_t ap;
     if (connected && esp_wifi_sta_get_ap_info(&ap) == ESP_OK) {
@@ -94,23 +92,10 @@ void wifi_get_status(wifi_status_s *out)
 
 /* --- Task --- */
 
-static void rf_switch_init(void)
-{
-    gpio_config_t cfg = {
-        .pin_bit_mask = (1ULL << RF_SW_EN_PIN) | (1ULL << RF_SW_SEL_PIN),
-        .mode         = GPIO_MODE_OUTPUT,
-    };
-    ESP_ERROR_CHECK(gpio_config(&cfg));
-    gpio_set_level(RF_SW_EN_PIN, 0);
-    gpio_set_level(RF_SW_SEL_PIN, 0);
-}
-
 static void initialize(void)
 {
     events = xEventGroupCreate();
     configASSERT(events != NULL);
-
-    rf_switch_init();
 
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
@@ -124,14 +109,19 @@ static void initialize(void)
     ESP_ERROR_CHECK(esp_event_handler_instance_register(IP_EVENT, IP_EVENT_STA_GOT_IP,
                                                         event_handler, NULL, NULL));
 
+    config_s settings;
+    settings_get(&settings);
+    snprintf(ssid, sizeof(ssid), "%s", settings.wifi_ssid);
+
     wifi_config_t cfg = {
         .sta = {
-            .ssid               = WIFI_SSID,
-            .password           = WIFI_PASS,
-            .threshold.authmode = WIFI_AUTH_WPA2_PSK,
+            .threshold.authmode = (settings.wifi_pass[0] != '\0') ? WIFI_AUTH_WPA2_PSK : WIFI_AUTH_OPEN,
             .sae_pwe_h2e        = WPA3_SAE_PWE_BOTH,
         },
     };
+    memcpy(cfg.sta.ssid, settings.wifi_ssid, strlen(settings.wifi_ssid));      /* not NUL-terminated at 32 */
+    memcpy(cfg.sta.password, settings.wifi_pass, strlen(settings.wifi_pass));
+    ESP_ERROR_CHECK(esp_wifi_set_storage(WIFI_STORAGE_RAM));   /* settings own the credentials */
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &cfg));
 }
@@ -145,7 +135,7 @@ void task_wifi(void *arg)
 
     /* Start after sync so the LED task is ready for our blink request */
     led_blink(LED_CONNECTING_MS);
-    LOG_I("connecting to %s", WIFI_SSID);
+    LOG_I("connecting to %s", ssid);
     ESP_ERROR_CHECK(esp_wifi_start());      /* STA_START -> connect */
 
     uint32_t backoff_ms = BACKOFF_MIN_MS;

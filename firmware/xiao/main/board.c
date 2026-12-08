@@ -12,6 +12,7 @@
 #define LOG_TAG "board"
 #include "board.h"
 #include "esp32_gpio.h"
+#include "esp32_kvs.h"
 #include "esp32_spi.h"
 #include "fb.h"
 #include "log.h"
@@ -27,6 +28,9 @@ static esp32_spi_s  accel_spi;
 static esp32_gpio_s epd_dc;
 static esp32_gpio_s epd_rst;
 static esp32_gpio_s epd_busy;
+
+static esp32_kvs_s  kvs;
+static bool         kvs_ok;
 
 /* Drivers */
 static ssd1680_s epd;
@@ -78,8 +82,29 @@ static void accel_bringup(void)
     LOG_I("accel: adxl362 ok");
 }
 
+/* The XIAO's antenna switch has to be powered and pointed at the onboard
+ * antenna, or Wi-Fi barely works. ESP-IDF doesn't know about it. */
+static void rf_switch_init(void)
+{
+    gpio_config_t cfg = {
+        .pin_bit_mask = (1ULL << PIN_RF_SW_EN) | (1ULL << PIN_RF_SW_SEL),
+        .mode         = GPIO_MODE_OUTPUT,
+    };
+    ESP_ERROR_CHECK(gpio_config(&cfg));
+    gpio_set_level(PIN_RF_SW_EN, 0);
+    gpio_set_level(PIN_RF_SW_SEL, 0);
+}
+
 esp_err_t board_init(void)
 {
+    rf_switch_init();
+
+    esp_err_t kerr = esp32_kvs_init(&kvs, "munink");
+    kvs_ok = (kerr == ESP_OK);
+    if (!kvs_ok) {
+        LOG_E("settings store: %s", esp_err_to_name(kerr));
+    }
+
     /* Parks the accelerometer CS high so it ignores display traffic */
     spi_bus_init();
 
@@ -90,6 +115,11 @@ esp_err_t board_init(void)
     }
     accel_bringup();
     return ESP_OK;
+}
+
+hal_kvs_s *board_kvs(void)
+{
+    return kvs_ok ? esp32_kvs_hal(&kvs) : NULL;
 }
 
 ssd1680_s *board_epd(void)

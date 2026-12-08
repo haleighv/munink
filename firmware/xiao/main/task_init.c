@@ -1,7 +1,8 @@
 /*
  * task_init.c
  *
- * Task table and init. Add a task by adding a row to task_list[].
+ * Task tables, one per boot mode (mode.h), and init. Add a task by adding
+ * a row to the table(s) it belongs in.
  *
  * Author: Haleigh (haleighv)
  * Copyright (c) 2026 haleighv
@@ -10,16 +11,19 @@
 #define LOG_TAG "init"
 #include "task_init.h"
 #include "log.h"
+#include "mode.h"
 #include "task_cli.h"
 #include "task_led.h"
 #include "task_display.h"
+#include "task_setup.h"
 #include "task_transit.h"
 #include "task_wifi.h"
 #include "task_utilities.h"
 
-/* Stack sizes in bytes. Uncomment rows as the tasks get written.
- * sync: true if the task calls task_sync(). */
-static const task_descriptor_s task_list[] = {
+/* Stack sizes in bytes. sync: true if the task calls task_sync(). */
+
+/* MODE_NORMAL: fetch and show arrivals */
+static const task_descriptor_s normal_tasks[] = {
     {task_cli,            "cli",          1024*4, NULL, TASK_PRIORITY_LOW,    NULL, true },
     {task_led,            "led",          1024*2, NULL, TASK_PRIORITY_LOW,    NULL, true },
     {task_wifi,           "wifi",         1024*4, NULL, TASK_PRIORITY_NORMAL, NULL, true },
@@ -27,15 +31,30 @@ static const task_descriptor_s task_list[] = {
     {task_transit,        "transit",      1024*20, NULL, TASK_PRIORITY_NORMAL, NULL, true },   /* tinfl + TLS */
 };
 
+/* MODE_SETUP: access point and setup page instead of Wi-Fi + transit */
+static const task_descriptor_s setup_tasks[] = {
+    {task_cli,            "cli",          1024*4, NULL, TASK_PRIORITY_LOW,    NULL, true },
+    {task_led,            "led",          1024*2, NULL, TASK_PRIORITY_LOW,    NULL, true },
+    {task_display,        "display",      1024*4, NULL, TASK_PRIORITY_NORMAL, NULL, true },
+    {task_setup,          "setup",        1024*6, NULL, TASK_PRIORITY_NORMAL, NULL, true },
+};
+
 /* Returns how many created tasks will call task_sync() */
 static uint8_t init_tasks(void)
 {
     uint8_t num_sync = 0;
+    const task_descriptor_s *task_list = normal_tasks;
+    size_t num_tasks = sizeof(normal_tasks) / sizeof(normal_tasks[0]);
+    if (mode_get() == MODE_SETUP) {
+        task_list = setup_tasks;
+        num_tasks = sizeof(setup_tasks) / sizeof(setup_tasks[0]);
+    }
+    LOG_I("%s mode", mode_name(mode_get()));
 
     /* Sync point before tasks, so the first one to finish can check in */
     task_sync_init();
 
-    for (size_t i = 0; i < sizeof(task_list) / sizeof(task_list[0]); i++) {
+    for (size_t i = 0; i < num_tasks; i++) {
         LOG_I("Initializing task %s", task_list[i].task_name);
         if (pdPASS != xTaskCreate(task_list[i].pfunc, task_list[i].task_name,
                                   task_list[i].stack_size / sizeof(StackType_t),

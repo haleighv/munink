@@ -13,14 +13,20 @@ idf_component_register(
          "task_transit.c"
          "spi_bus.c"
          "board.c"
+         "settings.c"
+         "mode.c"
+         "task_setup.c"
          "power.c"
          "task_display.c"
          "../../lib/drivers/adxl362.c"
          "../../lib/drivers/ssd1680.c"
          "../../port/esp32/esp32_gpio.c"
+         "../../port/esp32/esp32_kvs.c"
          "../../port/esp32/esp32_spi.c"
          "../../port/esp32/esp32_time.c"
          "../../lib/cli.c"
+         "../../lib/config.c"
+         "../../lib/form.c"
          "../../lib/gzip.c"
          "../../lib/transit.c"
          "../../lib/fb.c"
@@ -38,6 +44,8 @@ idf_component_register(
              esp_event
              esp_timer
              esp_http_client
+             esp_http_server
+             lwip
              esp-tls
              mbedtls
              esp_rom

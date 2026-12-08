@@ -125,6 +125,14 @@ static void test_message(void)
     TEST_ASSERT_GREATER_THAN(100, black_in(0, 0, 296, 128));
 }
 
+static void test_setup_screen(void)
+{
+    bus_view_setup(&fb, "munink-1A2B", "192.168.4.1");
+    preview("setup");
+    TEST_ASSERT_GREATER_THAN(500, black_in(0, 0, 296, 128));
+    TEST_ASSERT_EQUAL(FB_WHITE, fb_get_pixel(&fb, 295, 127));  /* nothing runs off the edge */
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -133,5 +141,6 @@ int main(void)
     RUN_TEST(test_due_now);
     RUN_TEST(test_no_arrivals);
     RUN_TEST(test_message);
+    RUN_TEST(test_setup_screen);
     return UNITY_END();
 }

@@ -30,7 +30,7 @@
 extern "C" {
 #endif
 
-#define CLI_LINE_MAX    80      /* chars per line, extra input is ignored */
+#define CLI_LINE_MAX    128     /* chars per line, extra input is ignored (fits a Wi-Fi password) */
 #define CLI_ARGV_MAX    8       /* args per line, including the command */
 #define CLI_PRINTF_MAX  128     /* longest single cli_printf() output */
 #define CLI_HISTORY_DEPTH 2     /* lines kept for up/down arrows */

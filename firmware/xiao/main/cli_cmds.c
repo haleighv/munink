@@ -11,7 +11,9 @@
  */
 #include "cli_cmds.h"
 #include "board.h"
+#include "mode.h"
 #include "power.h"
+#include "settings.h"
 #include "task_display.h"
 #include "task_led.h"
 #include "task_transit.h"
@@ -25,6 +27,7 @@
 #include "freertos/task.h"
 #include "esp_app_desc.h"
 #include "esp_log.h"
+#include "esp_mac.h"
 #include "esp_netif.h"
 #include "esp_system.h"
 #include "esp_timer.h"
@@ -287,6 +290,96 @@ static cli_status_t cmd_sleep(cli_s *cli, int argc, char **argv)
     return CLI_OK;
 }
 
+/* --- Settings --- */
+
+/* Secrets print as "set" with a length, never the value */
+static void print_setting(cli_s *cli, const config_s *c, config_key_t key)
+{
+    const char *name = config_key_name(key);
+    const char *v = config_get(c, key);
+    if (v[0] == '\0') {
+        cli_printf(cli, "%-10s (not set)\r\n", name);
+    } else if (config_key_is_secret(key)) {
+        cli_printf(cli, "%-10s set, %u chars\r\n", name, (unsigned)strlen(v));
+    } else {
+        cli_printf(cli, "%-10s %s\r\n", name, v);
+    }
+}
+
+static void print_settings(cli_s *cli)
+{
+    config_s c;
+    settings_get(&c);
+    for (int k = 0; k < CONFIG_KEY_COUNT; k++) {
+        print_setting(cli, &c, (config_key_t)k);
+    }
+    uint8_t mac[6];
+    if (esp_read_mac(mac, ESP_MAC_WIFI_STA) == ESP_OK) {
+        cli_printf(cli, "%-10s %02x:%02x:%02x:%02x:%02x:%02x\r\n", "mac",
+                   mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+    }
+    cli_printf(cli, "%-10s %s, %s\r\n", "mode", mode_name(mode_get()),
+               config_is_complete(&c) ? "configured" : "needs setup");
+}
+
+/* "config" lists, "config set <key> <value>" changes one (the rest of the
+ * line is the value, so SSIDs with spaces work; runs of spaces collapse
+ * to one), "config clear <key|all>" removes. Changes apply after a
+ * restart. */
+static cli_status_t cmd_config(cli_s *cli, int argc, char **argv)
+{
+    if (argc == 1) {
+        print_settings(cli);
+        return CLI_OK;
+    }
+    if (argc == 3 && strcmp(argv[1], "clear") == 0 && strcmp(argv[2], "all") == 0) {
+        int32_t err = settings_clear_all();
+        if (err == 0) {
+            cli_printf(cli, "all settings cleared; reset to run setup\r\n");
+        } else {
+            cli_printf(cli, "clear failed: %s\r\n", strerror((int)-err));
+        }
+        return CLI_OK;
+    }
+
+    config_key_t key;
+    if (argc < 3 || !config_key_from_name(argv[2], &key)) {
+        return CLI_ERR_ARGS;
+    }
+    int32_t err;
+    const char *why = NULL;
+    if (strcmp(argv[1], "clear") == 0 && argc == 3) {
+        err = settings_clear(key);
+    } else if (strcmp(argv[1], "set") == 0 && argc >= 4) {
+        char value[CONFIG_PASS_MAX + 2] = "";
+        for (int i = 3; i < argc; i++) {
+            if (i > 3) {
+                strncat(value, " ", sizeof(value) - strlen(value) - 1);
+            }
+            strncat(value, argv[i], sizeof(value) - strlen(value) - 1);
+        }
+        err = settings_set(key, value, &why);
+    } else {
+        return CLI_ERR_ARGS;
+    }
+
+    if (err == 0) {
+        cli_printf(cli, "saved; reset to use it\r\n");
+    } else {
+        cli_printf(cli, "not saved: %s\r\n", (why != NULL) ? why : strerror((int)-err));
+    }
+    return CLI_OK;
+}
+
+static cli_status_t cmd_setup(cli_s *cli, int argc, char **argv)
+{
+    (void)argc;
+    (void)argv;
+    cli_printf(cli, "restarting into setup mode (reset leaves it)\r\n");
+    mode_restart_into_setup();
+    return CLI_OK;                      /* not reached */
+}
+
 /* Queued to the display task, which draws the off screen and then shuts
  * down, so a refresh in progress finishes first. Back on: a hard shake. */
 static cli_status_t cmd_shutdown(cli_s *cli, int argc, char **argv)
@@ -311,11 +404,13 @@ const cli_cmd_s cli_cmds[] = {
     /* Any order works ("?" sorts its output); kept alphabetical to read easily */
     { "accel",     "accel [id|status|stop]",                  "one x/y/z sample, or chip info",    cmd_accel    },
     { "bus",       "bus [fetch]",                             "next arrivals, or fetch new ones",  cmd_bus      },
+    { "config",    "config [set <key> <value> | clear <key|all>]", "show or change settings", cmd_config },
     { "disp",      "disp <bus|clear|test|splash>",            "redraw the e-paper",                cmd_disp     },
     { "heap",      "heap",                                    "heap free now and lowest",          cmd_heap     },
     { "led",       "led <on|off|blink> [ms]",                 "user LED mode",                     cmd_led      },
     { "log_level", "log_level [none|error|warn|info|debug]",  "show or set the log level",         cmd_loglevel },
     { "reset",     "reset",                                   "software reset",                    cmd_reset    },
+    { "setup",     "setup",                                   "restart into Wi-Fi setup mode",     cmd_setup    },
     { "shutdown",  "shutdown",                                "off until shaken, shows an off screen", cmd_shutdown },
     { "sleep",     "sleep",                                   "deep sleep until motion",           cmd_sleep    },
     { "tasks",     "tasks",                                   "task state, priority, stack free",  cmd_tasks    },

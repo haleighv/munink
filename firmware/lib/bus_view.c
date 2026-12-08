@@ -66,6 +66,33 @@ void bus_view_message(fb_s *fb, const char *title, const char *detail)
     }
 }
 
+void bus_view_setup(fb_s *fb, const char *ap_ssid, const char *url)
+{
+    fb_init(fb, FB_ROT_LANDSCAPE);
+    const int max_w = fb_width(fb) - 2 * MARGIN;
+    const int indent = MARGIN + 16;
+    char line[64];
+    char go_to[64];
+    int y = 2;
+
+    centered(fb, y, &font_bold22, "Set up munink");
+    y += font_bold22.height + 2;
+    fb_fill_rect(fb, MARGIN, y, max_w, 2, FB_BLACK);
+    y += 6;
+
+    fb_draw_text(fb, MARGIN, y, &font_bold16, "1. On your phone, join Wi-Fi", FB_BLACK);
+    y += font_bold16.height;
+    fit_text(&font_bold22, ap_ssid, max_w - 16, line, sizeof(line));
+    fb_draw_text(fb, indent, y, &font_bold22, line, FB_BLACK);
+    y += font_bold22.height + 2;
+
+    fb_draw_text(fb, MARGIN, y, &font_bold16, "2. Fill in the page that opens", FB_BLACK);
+    y += font_bold16.height;
+    snprintf(go_to, sizeof(go_to), "or go to %s", url);
+    fit_text(&font_bold16, go_to, max_w - 16, line, sizeof(line));
+    fb_draw_text(fb, indent, y, &font_bold16, line, FB_BLACK);
+}
+
 void bus_view_arrivals(fb_s *fb, const transit_arrivals_s *a, int64_t age_s)
 {
     if (a->count == 0) {

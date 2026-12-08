@@ -8,8 +8,8 @@
  * Notes:
  * - Only GPIO0-2 (D0-D2) can wake the chip from deep sleep, so the
  *   accelerometer interrupt has to live there.
- * - GPIO3/14 (RF switch) and GPIO15 (LED) are on-board; see task_wifi.c
- *   and task_led.c.
+ * - GPIO3/14 (RF switch) and GPIO15 (LED) are on-board; the RF switch is
+ *   set up here, the LED in task_led.c.
  *
  * Author: Haleigh (haleighv)
  * Copyright (c) 2026 haleighv
@@ -21,6 +21,7 @@
 #include "adxl362.h"
 #include "esp_err.h"
 #include "hal_accel.h"
+#include "hal_kvs.h"
 #include "ssd1680.h"
 
 /* Shared SPI bus (SPI2) */
@@ -38,17 +39,25 @@
 #define PIN_ACCEL_CS        23      /* D5 */
 #define PIN_ACCEL_INT1      0       /* D0, LP_GPIO0: deep sleep wake */
 
+/* On-board RF switch (XIAO ESP32C6) */
+#define PIN_RF_SW_EN        3       /* RF switch power, active low */
+#define PIN_RF_SW_SEL       14      /* low = onboard ceramic antenna, high = U.FL */
+
 /* SPI clocks, under each part's maximum */
 #define EPD_SPI_HZ          (10 * 1000 * 1000)
 #define ACCEL_SPI_HZ        (5 * 1000 * 1000)
 
 /* --- Devices --- */
 
-/* Bring up the SPI bus, the display pins, and both chips. The display is
+/* Turn on the RF switch (onboard antenna), bring up the settings store,
+ * the SPI bus, the display pins, and both chips. The display is
  * only bound (no traffic until ssd1680_power_on()). A missing or
  * miswired accelerometer is logged, and board_accel() then returns NULL;
  * the board still runs without it. Call once, from app_main. */
 esp_err_t board_init(void);
+
+/* Settings store (NVS namespace "munink"). NULL if it didn't open. */
+hal_kvs_s *board_kvs(void);
 
 /* The e-paper controller. Owned by the display task. */
 ssd1680_s *board_epd(void);

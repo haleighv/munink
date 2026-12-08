@@ -16,7 +16,7 @@
 #include "task_transit.h"
 #include "gzip.h"
 #include "log.h"
-#include "secrets.h"
+#include "settings.h"
 #include "task_utilities.h"
 #include "task_wifi.h"
 
@@ -32,7 +32,6 @@
 
 #define TRANSIT_URL_FMT \
     "https://api.511.org/transit/StopMonitoring?api_key=%s&agency=SF&stopCode=%s&format=json"
-#define TRANSIT_STOP_CODE   "12345"         /* 38 inbound, toward downtown */
 
 #define BODY_MAX            4096            /* gzip body; 666 B seen for 3 arrivals */
 #define JSON_MAX            16384           /* inflated; ~1 KB per arrival */
@@ -123,8 +122,10 @@ cleanup:
 /* One full fetch: download, inflate, parse. Returns 0 or an error code. */
 static int fetch_and_parse(transit_arrivals_s *out)
 {
-    char url[192];
-    snprintf(url, sizeof(url), TRANSIT_URL_FMT, TRANSIT_API_KEY, TRANSIT_STOP_CODE);
+    config_s settings;
+    settings_get(&settings);
+    char url[256];
+    snprintf(url, sizeof(url), TRANSIT_URL_FMT, settings.api_key, settings.stop_code);
 
     /* Heap, not stack: the stack is already carrying tinfl */
     uint8_t *body = malloc(BODY_MAX);

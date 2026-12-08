@@ -53,6 +53,15 @@ target_include_directories(bus_view PUBLIC lib)
 target_link_libraries(bus_view PUBLIC fb transit)
 target_compile_options(bus_view PRIVATE -Wall -Wextra -Wpedantic)
 
+add_library(config lib/config.c)            # device settings over hal_kvs
+target_include_directories(config PUBLIC lib)
+target_link_libraries(config PUBLIC hal)
+target_compile_options(config PRIVATE -Wall -Wextra -Wpedantic)
+
+add_library(form lib/form.c)                # setup page form decoding, HTML escaping
+target_include_directories(form PUBLIC lib)
+target_compile_options(form PRIVATE -Wall -Wextra -Wpedantic)
+
 # --- Drivers: portable, talk only through lib/hal interfaces ---
 add_library(hal INTERFACE)                  # header-only interfaces (spi, gpio, time, accel)
 target_include_directories(hal INTERFACE lib/hal)
@@ -112,3 +121,15 @@ add_test(NAME test_adxl362 COMMAND test_adxl362)
 add_executable(test_ssd1680 tests/test_ssd1680.c)
 target_link_libraries(test_ssd1680 PRIVATE ssd1680 fake_time unity)
 add_test(NAME test_ssd1680 COMMAND test_ssd1680)
+
+add_library(fake_kvs tests/fake_kvs.c)
+target_include_directories(fake_kvs PUBLIC tests)
+target_link_libraries(fake_kvs PUBLIC hal)
+
+add_executable(test_config tests/test_config.c)
+target_link_libraries(test_config PRIVATE config fake_kvs unity)
+add_test(NAME test_config COMMAND test_config)
+
+add_executable(test_form tests/test_form.c)
+target_link_libraries(test_form PRIVATE form unity)
+add_test(NAME test_form COMMAND test_form)

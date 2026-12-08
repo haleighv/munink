@@ -23,8 +23,10 @@
 #include "bus_view.h"
 #include "fb.h"
 #include "log.h"
+#include "mode.h"
 #include "power.h"
 #include "splash.h"
+#include "task_setup.h"
 #include "task_transit.h"
 #include "task_utilities.h"
 #include "task_wifi.h"
@@ -206,12 +208,37 @@ static void initialize(void)
     configASSERT(req_queue != NULL);
 }
 
+/* Setup mode: show how to set up, then only redraw on request */
+static void run_setup_screen(void)
+{
+    char ap[33];
+    setup_ap_ssid(ap, sizeof(ap));
+    bus_view_setup(&fb, ap, SETUP_HOST);
+    show(fb.buf, false);
+
+    for (;;) {
+        uint8_t req;
+        if (xQueueReceive(req_queue, &req, portMAX_DELAY) == pdPASS) {
+            if (req == DISP_REQ_BUS) {
+                bus_view_setup(&fb, ap, SETUP_HOST);    /* no arrivals in setup mode */
+                show(fb.buf, false);
+            } else {
+                handle((disp_req_t)req);
+            }
+        }
+    }
+}
+
 void task_display(void *arg)
 {
     (void)arg;
 
     initialize();
     task_sync();
+
+    if (mode_get() == MODE_SETUP) {
+        run_setup_screen();             /* does not return */
+    }
 
     /* Splash on power-up (or turning on after "shutdown"); tap wakes go
      * straight to arrivals */

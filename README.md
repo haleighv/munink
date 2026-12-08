@@ -4,7 +4,7 @@ See when the next bus is coming!
 
 E-ink display for Muni arrival times, in a 3D-printed bus, on a Seeed XIAO ESP32C6. Tap it to wake, it fetches arrivals from 511.org and shows them, then it goes back to sleep.
 
-Working prototype. See [docs/ROADMAP.md](docs/ROADMAP.md) for what's next.
+Working prototype. See [docs/ROADMAP.md](docs/ROADMAP.md) for what's next, and [docs/SETUP.md](docs/SETUP.md) for first-time Wi-Fi setup.
 
 ## Hardware
 

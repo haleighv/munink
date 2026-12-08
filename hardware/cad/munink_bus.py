@@ -24,7 +24,7 @@ FILLETS = {(0, Z_BOT): 3, (L, Z_BOT): 3, (L, Z_ROOF): 5, (12, Z_ROOF): 6, (0, 24
 # --- E-paper GDEY029T94: outline 79.0 x 36.7 x 1.2, active 66.896 x 29.056 ---
 PANEL_X0, PANEL_Z0 = 30.0, 17.0    # panel outline bottom-front corner (ribbon at the rear end)
 PANEL_W, PANEL_H, PANEL_T = 79.0, 36.7, 1.2
-AA_OFF_X = 3.6                     # active area from the panel's non-ribbon edge (assumed)
+AA_OFF_X = 3.0                     # active area from the panel's non-ribbon edge (GDEY029T94 drawing)
 AA_W, AA_H = 66.896, 29.056
 AA_OFF_Z = (PANEL_H - AA_H) / 2    # active area is centered top/bottom
 WIN_MARGIN = 0.5                   # window overlaps the active area's border by this
@@ -42,6 +42,14 @@ USB_BOSS_T = 4.0                   # extra rear-wall thickness behind the plate
 POSTS = [(10, 16), (20, 47), (128, 26), (128, 47)]   # (X, Z)
 POST_D, INSERT_D, INSERT_DEPTH = 8.0, 4.2, 9.0   # deep enough for M3 x 8
 SCREW_D, CBORE_D, CBORE_DEPTH = 3.4, 6.4, 1.5
+
+# --- Main board (hardware/pcb): sits behind the panel on foam, parts facing the cover ---
+PCB_X0, PCB_X1, PCB_Z0, PCB_Z1, PCB_T = 25.0, 122.6, 9.0, 54.5, 1.6
+PCB_Y = WALL + PANEL_T + 0.8                       # board front face: panel back + 0.8 mm foam (4.0)
+PCB_SLOT = (109.5, 110.9, 27.35, 43.35)            # ribbon slot, X0 X1 Z0 Z1
+PCB_HOLES = [(27.4, 12.3), (66.0, 12.3), (102.0, 12.3), (117.0, 51.0)]   # M2, must match pcb/design.py
+STANDOFF_D, STANDOFF_PILOT, STANDOFF_PILOT_DEPTH = 4.5, 1.6, 3.0         # M2 x 4 self-tapping
+PCB_PARTS_H = 6.5                                  # tallest part on the board (vertical JST)
 
 # --- Wheels and details ---
 WHEELS_X, WHEEL_R, WHEEL_Z = (38.0, 114.0), 8.0, 8.0
@@ -164,6 +172,11 @@ for x, z in POSTS:
 for x, z in POSTS:
     shell = shell.cut(cyl_y(x, z, INSERT_D / 2, Y_SPLIT - INSERT_DEPTH, Y_SPLIT + .1))
 
+# Standoffs for the main board, from the display wall to the board's front face
+for x, z in PCB_HOLES:
+    shell = shell.union(cyl_y(x, z, STANDOFF_D / 2, WALL - .5, PCB_Y))
+    shell = shell.cut(cyl_y(x, z, STANDOFF_PILOT / 2, PCB_Y - STANDOFF_PILOT_DEPTH, PCB_Y + .1))
+
 # USB-C faceplate in the rear bumper
 rw, rh, rd = USB_RECESS
 # Runs from the display wall so it has no underside when the shell prints display face down
@@ -218,6 +231,13 @@ for i in range(5):                                                  # window bay
     x0 = 24 + i * 20.5
     cover = cover.cut(groove_rect(x0, x0 + 18.5, 30, 50, D))
 
+# Main board stand-in, for fit checks and the assembly only (not printed)
+pcb = box(PCB_X0, PCB_X1, PCB_Y, PCB_Y + PCB_T, PCB_Z0, PCB_Z1)
+pcb = pcb.cut(box(PCB_SLOT[0], PCB_SLOT[1], PCB_Y - 1, PCB_Y + PCB_T + 1, PCB_SLOT[2], PCB_SLOT[3]))
+for x, z in PCB_HOLES:
+    pcb = pcb.cut(cyl_y(x, z, 1.1, PCB_Y - 1, PCB_Y + PCB_T + 1))
+parts_env = box(PCB_X0 + 1, PCB_X1 - 1, PCB_Y + PCB_T, PCB_Y + PCB_T + PCB_PARTS_H, PCB_Z0 + 1, PCB_Z1 - 1)
+
 if __name__ == "__main__":
     import sys
     out = sys.argv[1] if len(sys.argv) > 1 else "."
@@ -225,10 +245,16 @@ if __name__ == "__main__":
     cq.exporters.export(cover, f"{out}/munink_bus_cover.step")
     asm = (cq.Assembly(name="munink_bus")
            .add(shell, name="shell", color=cq.Color(0.88, 0.86, 0.82))
-           .add(cover, name="cover", color=cq.Color(0.84, 0.82, 0.78)))
+           .add(cover, name="cover", color=cq.Color(0.84, 0.82, 0.78))
+           .add(pcb, name="pcb", color=cq.Color(0.1, 0.4, 0.2)))
     asm.save(f"{out}/munink_bus_assembly.step")
     cq.exporters.export(shell, f"{out}/munink_bus_shell.stl", tolerance=0.05, angularTolerance=0.2)
     cq.exporters.export(cover, f"{out}/munink_bus_cover.stl", tolerance=0.05, angularTolerance=0.2)
+    # fit check: board and its parts envelope must not hit the shell or cover
+    for n, part in (("pcb", pcb), ("parts", parts_env)):
+        for m, body in (("shell", shell), ("cover", cover)):
+            v = part.intersect(body).val().Volume() if part.intersect(body).vals() else 0
+            print(f"fit {n} vs {m}: overlap {v:.3f} mm3")
     for n, s in (("shell", shell), ("cover", cover)):
         bb = s.val().BoundingBox()
         print(n, "valid", s.val().isValid(), "bbox", [round(v, 2) for v in (bb.xmin, bb.xmax, bb.ymin, bb.ymax, bb.zmin, bb.zmax)],

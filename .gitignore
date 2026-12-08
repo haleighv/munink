@@ -14,3 +14,4 @@ dependencies.lock
 # Local secrets (copy secrets.h.example)
 firmware/xiao/main/secrets.h
 .cache/
+_to_delete/

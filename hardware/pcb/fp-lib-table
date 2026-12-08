@@ -1,0 +1,4 @@
+(fp_lib_table
+  (lib (name "munink")(type "KiCad")(uri "${KIPRJMOD}/munink.pretty")(options "")(descr "munink custom footprints"))
+  (lib (name "Espressif")(type "KiCad")(uri "${KIPRJMOD}/lib/Espressif.pretty")(options "")(descr "Espressif kicad-libraries"))
+)

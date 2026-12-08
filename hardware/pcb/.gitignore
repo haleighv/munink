@@ -1,0 +1,12 @@
+*.dsn
+*.ses
+_step.py
+munink_placed.kicad_pcb
+*-bak
+fp-info-cache
+fab/*.g*
+fab/*.drl
+fab/munink-pos.csv
+__pycache__/
+*.kicad_prl
+.history/

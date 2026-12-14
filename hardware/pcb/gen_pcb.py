@@ -141,7 +141,7 @@ def build(out="munink.kicad_pcb"):
         x, z, rot = p["at"]
         fp.SetPosition(kpos(x, z))
         fp.SetOrientationDegrees(rot)
-        path = pcbnew.KIID_PATH("/" + uu["syms"][p["ref"]])
+        path = pcbnew.KIID_PATH("/" + uu["sheet_of"][p["ref"]] + "/" + uu["syms"][p["ref"]])
         fp.SetPath(path)
         if p["mpn"]:
             fp.SetField("MPN", p["mpn"]) if hasattr(fp, "SetField") else None

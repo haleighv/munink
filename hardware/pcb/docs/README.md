@@ -14,7 +14,7 @@ One file per subsystem. Each one covers what the circuit does, the parts, the pi
 | 8 | Board, layout and fabrication | [08-board-and-fab.md](08-board-and-fab.md) |
 | 9 | Bring-up and test | [09-bringup.md](09-bringup.md) |
 
-Related: [schematic PDF](munink_schematic.pdf), [top copper](top_copper.png), [bottom copper](bottom_copper.png), [silkscreen](top_silk.png), and the board [README](../README.md).
+Related: [schematic](schematic.pdf), [assembly drawing](assy.pdf), [top copper](top_copper.png), [bottom copper](bottom_copper.png), [silkscreen](top_silk.png), and the board [README](../README.md).
 
 ## Conventions
 

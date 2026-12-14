@@ -9,8 +9,10 @@ Everything is generated from `design.py`. That one file holds the parts, pins, n
 | File | What |
 |---|---|
 | `design.py` | Parts, pin-to-net maps, placement in enclosure coordinates, board outline, slot, holes |
-| `munink.kicad_sch` | Schematic, netlist style: pins with the same label are connected |
+| `munink.kicad_sch` | Root schematic; one sheet per subsystem (`usb`, `charger`, `battery`, `buck`, `mcu`, `sensors`, `epaper`, `testpoints` `.kicad_sch`) with KiCad library symbols |
+| `schlib.py` | Reads KiCad's symbol libraries (from your KiCad install, or `KICAD_SYMBOL_DIR`) and writes them in KiCad 7 syntax |
 | `munink.kicad_pcb` | Placed, routed and poured board (KiCad 7 format, opens in 8 and 9) |
+| `make_pdfs.py` | Builds `docs/schematic.pdf` and `docs/assy.pdf` (searchable text) |
 | `gen_docs.py` | Fills the part, pin and connection tables in `docs/*.md` from `design.py` and `lcsc.py` |
 | `munink.pretty/` | Custom footprint: BQ25180 DSBGA (YBG0008, 0.4 mm pitch, per the datasheet land pattern) |
 | `lib/Espressif.pretty/` | ESP32-C6-MINI-1 footprint from espressif/kicad-libraries (CC-BY-SA 4.0, see `lib/Espressif.LICENSE.md`) |

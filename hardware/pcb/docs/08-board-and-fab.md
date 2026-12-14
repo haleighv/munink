@@ -104,6 +104,8 @@ flowchart LR
 | `fab/munink-BOM-JLC.csv` | BOM with LCSC numbers, one line per part number |
 | `fab/munink-CPL-JLC.csv` | placement for top-side parts |
 | `lcsc.py` | LCSC part picks keyed by value, with notes on substitutes |
+| `docs/schematic.pdf` | schematic plus parts list, searchable; rebuild with `python3 make_pdfs.py` |
+| `docs/assy.pdf` | top assembly drawing, assembly notes, BOM and placement, searchable; same script |
 
 ## JLCPCB order settings (rev A)
 

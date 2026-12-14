@@ -10,8 +10,13 @@
  * Refresh: the panel keeps two images, the current one and the one
  * before it, and a partial refresh only drives the pixels that differ.
  * So every partial update sends both: `prev` (what's on the glass now)
- * and the new frame. Full refreshes every FULL_EVERY updates, and after
- * anything that wasn't the arrivals screen, clean up ghosting.
+ * and the new frame. Every screen change is a partial refresh, so there's
+ * no black/white strobe. A full refresh (the strobe) only happens when
+ * what's on the glass is unknown (power-on or a failed draw), and every
+ * FULL_EVERY partials to clean up ghosting.
+ *
+ * `prev` lives in RTC memory, so it survives deep sleep: after turning
+ * back on, the splash is a partial refresh over the "Off" screen.
  *
  * Author: Haleigh (haleighv)
  * Copyright (c) 2026 haleighv
@@ -36,20 +41,23 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
+#include "esp_attr.h"
 #include "esp_system.h"
 
-#define SPLASH_MIN_MS       10000       /* splash stays up at least this long */
+#define SPLASH_MIN_MS       1500        /* splash stays up at least this long */
 #define UPDATE_MS           60000       /* refetch + redraw */
 #define WIFI_WAIT_MS        20000
 #define FETCH_WAIT_MS       15000
-#define FULL_EVERY          10          /* partial updates between full refreshes */
+#define FULL_EVERY          30          /* partial updates between full refreshes */
 #define REQ_QUEUE_DEPTH     4
 
 static QueueHandle_t req_queue;
 static fb_s          fb;
-static uint8_t       prev[FB_BYTES];    /* what's on the glass now */
-static bool          prev_is_bus;       /* prev is an arrivals screen (partial OK) */
-static uint8_t       partials;
+/* What's on the glass. RTC memory: kept through deep sleep, since the
+ * glass keeps its image too. */
+static RTC_DATA_ATTR uint8_t prev[FB_BYTES];
+static RTC_DATA_ATTR bool    prev_valid;    /* prev matches the glass: partial OK */
+static RTC_DATA_ATTR uint8_t partials;
 
 static uint32_t uptime_ms(void)
 {
@@ -70,9 +78,9 @@ bool display_request(disp_req_t req)
 /* --- Panel --- */
 
 /* Wake the panel, draw frame, put it back to sleep */
-static void show(const uint8_t *frame, bool is_bus)
+static void show(const uint8_t *frame)
 {
-    bool full = !is_bus || !prev_is_bus || partials >= FULL_EVERY;
+    bool full = !prev_valid || partials >= FULL_EVERY;
     uint32_t t0 = uptime_ms();
 
     ssd1680_s *epd = board_epd();
@@ -94,11 +102,11 @@ static void show(const uint8_t *frame, bool is_bus)
 
     if (err != 0) {
         LOG_E("draw failed: %s", strerror(-err));
-        prev_is_bus = false;        /* unknown glass state: next draw is full */
+        prev_valid = false;         /* unknown glass state: next draw is full */
         return;
     }
     memcpy(prev, frame, FB_BYTES);
-    prev_is_bus = is_bus;
+    prev_valid = true;
     partials = full ? 0 : partials + 1;
     LOG_I("%s refresh in %lu ms", full ? "full" : "partial", (unsigned long)(uptime_ms() - t0));
 }
@@ -153,12 +161,12 @@ static void update_arrivals(uint32_t not_before_ms)
         }
     }
 
-    /* Let the splash finish its 10 s */
+    /* Let the splash stay up SPLASH_MIN_MS */
     uint32_t now = uptime_ms();
     if (now < not_before_ms) {
         vTaskDelay(pdMS_TO_TICKS(not_before_ms - now));
     }
-    show(fb.buf, true);
+    show(fb.buf);
 }
 
 /* --- Task --- */
@@ -171,7 +179,8 @@ static void handle(disp_req_t req)
         break;
     case DISP_REQ_CLEAR:
         fb_init(&fb, FB_ROT_LANDSCAPE);
-        show(fb.buf, false);
+        partials = FULL_EVERY;          /* clear means really clean: full refresh */
+        show(fb.buf);
         break;
     case DISP_REQ_TEST:
         fb_init(&fb, FB_ROT_LANDSCAPE);
@@ -181,19 +190,19 @@ static void handle(disp_req_t req)
         fb_fill_rect(&fb, fb_width(&fb) - 2, 0, 2, fb_height(&fb), FB_BLACK);
         fb_fill_rect(&fb, 8, 8, 40, 40, FB_BLACK);                          /* top-left */
         fb_draw_text(&fb, 56, 16, &font_bold22, "top left", FB_BLACK);
-        show(fb.buf, false);
+        show(fb.buf);
         break;
     case DISP_REQ_SPLASH:
-        show(splash_frame, false);
+        show(splash_frame);
         break;
     case DISP_REQ_OFF:
         /* E-paper keeps its image unpowered, so say it's off rather than
          * leave stale arrivals on the glass */
         bus_view_message(&fb, "Off", "shake to turn on");
-        show(fb.buf, false);
+        show(fb.buf);
         if (power_shutdown() != ESP_OK) {
             bus_view_message(&fb, "Shutdown failed", "see the log");
-            show(fb.buf, false);
+            show(fb.buf);
         }
         break;
     default:
@@ -206,6 +215,12 @@ static void initialize(void)
 {
     req_queue = xQueueCreate(REQ_QUEUE_DEPTH, sizeof(uint8_t));
     configASSERT(req_queue != NULL);
+
+    /* Only a deep sleep wake keeps RTC memory and the glass in step */
+    if (esp_reset_reason() != ESP_RST_DEEPSLEEP) {
+        prev_valid = false;
+        partials   = 0;
+    }
 }
 
 /* Setup mode: show how to set up, then only redraw on request */
@@ -214,14 +229,14 @@ static void run_setup_screen(void)
     char ap[33];
     setup_ap_ssid(ap, sizeof(ap));
     bus_view_setup(&fb, ap, SETUP_HOST);
-    show(fb.buf, false);
+    show(fb.buf);
 
     for (;;) {
         uint8_t req;
         if (xQueueReceive(req_queue, &req, portMAX_DELAY) == pdPASS) {
             if (req == DISP_REQ_BUS) {
                 bus_view_setup(&fb, ap, SETUP_HOST);    /* no arrivals in setup mode */
-                show(fb.buf, false);
+                show(fb.buf);
             } else {
                 handle((disp_req_t)req);
             }
@@ -244,7 +259,7 @@ void task_display(void *arg)
      * straight to arrivals */
     uint32_t splash_until = 0;
     if (esp_reset_reason() != ESP_RST_DEEPSLEEP || power_was_off()) {
-        show(splash_frame, false);
+        show(splash_frame);
         splash_until = uptime_ms() + SPLASH_MIN_MS;
     }
     update_arrivals(splash_until);

@@ -4,10 +4,10 @@
  * Display task: the only code that touches the e-paper panel.
  *
  * Boot: on a cold boot it shows the splash, then fetches arrivals and
- * swaps to them once the splash has been up SPLASH_MIN_MS (10 s). After
+ * swaps to them once the splash has been up SPLASH_MIN_MS (1.5 s). After
  * that it refetches and redraws every UPDATE_MS (1 min), using partial
- * refreshes (~0.3 s, no flashing) with a full refresh every few updates
- * to clear ghosting. The panel sleeps between draws.
+ * refreshes (~0.3 s, no flashing) for every screen change, with a full
+ * refresh every FULL_EVERY (30) updates to clear ghosting. The panel sleeps between draws.
  *
  * Notes:
  * - display_request() queues a draw and never blocks. Returns false if

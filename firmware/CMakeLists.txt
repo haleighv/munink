@@ -62,6 +62,10 @@ add_library(form lib/form.c)                # setup page form decoding, HTML esc
 target_include_directories(form PUBLIC lib)
 target_compile_options(form PRIVATE -Wall -Wextra -Wpedantic)
 
+add_library(shake lib/shake.c)              # shake gesture detector
+target_include_directories(shake PUBLIC lib)
+target_compile_options(shake PRIVATE -Wall -Wextra -Wpedantic)
+
 # --- Drivers: portable, talk only through lib/hal interfaces ---
 add_library(hal INTERFACE)                  # header-only interfaces (spi, gpio, time, accel)
 target_include_directories(hal INTERFACE lib/hal)
@@ -133,3 +137,7 @@ add_test(NAME test_config COMMAND test_config)
 add_executable(test_form tests/test_form.c)
 target_link_libraries(test_form PRIVATE form unity)
 add_test(NAME test_form COMMAND test_form)
+
+add_executable(test_shake tests/test_shake.c)
+target_link_libraries(test_shake PRIVATE shake unity)
+add_test(NAME test_shake COMMAND test_shake)

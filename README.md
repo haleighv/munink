@@ -2,7 +2,7 @@
 
 See when the next bus is coming!
 
-E-ink display for Muni arrival times, in a 3D-printed bus, on a Seeed XIAO ESP32C6. Tap it to wake, it fetches arrivals from 511.org and shows them, then it goes back to sleep.
+E-ink display for Muni arrival times, in a 3D-printed bus, on a Seeed XIAO ESP32C6. Shake it to turn it on: it shows the splash for 1.5 s, then fetches arrivals from 511.org and updates them every minute. Shake it again to turn it off.
 
 Working prototype. See [docs/ROADMAP.md](docs/ROADMAP.md) for what's next, and [docs/SETUP.md](docs/SETUP.md) for first-time Wi-Fi setup.
 
@@ -170,7 +170,8 @@ ISIZE sizes the output buffer. `tinfl_decompress_mem_to_mem()` keeps an ~11 KB d
 ## Power
 
 - `sleep`: the ADXL362 watches for motion in its wake-up mode (~6 samples a second) and raises INT1 on a change over `POWER_WAKE_THRESH_MG` (150 mg). INT1 wakes the C6 through ext1. Waking is a reboot that goes straight to arrivals.
-- `shutdown`: draws an "Off" screen, then the same sleep at `POWER_SHAKE_THRESH_MG` (500 mg), so only a deliberate shake turns it back on. That boot shows the splash, like a power-on.
+- `shutdown`: draws an "Off" screen, then the same sleep at `POWER_SHAKE_THRESH_MG` (800 mg), so only a deliberate shake turns it back on. That boot shows the splash, like a power-on.
+- Shake to turn off: while it's on, the shake task (`task_shake.c`) reads the accelerometer at 100 Hz and runs `lib/shake.c`: 6 swings of more than 800 mg away from 1 g within 1.5 s count as a shake. Picking it up or setting it down doesn't. It then does the same as `shutdown`. It starts watching 3 s after boot, so the shake that turned it on doesn't turn it straight off.
 - Both chip selects are held high through deep sleep so the floating SPI lines can't clock a write into either part.
 - Expected sleep current is about 20 uA: XIAO ~15 uA, accelerometer under 1 uA, battery divider ~2 uA. Not measured yet.
 - Wake time is mostly Wi-Fi connect and the TLS handshake. Decompressing and parsing 3 KB is around a millisecond.

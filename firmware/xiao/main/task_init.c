@@ -16,6 +16,7 @@
 #include "task_led.h"
 #include "task_display.h"
 #include "task_setup.h"
+#include "task_shake.h"
 #include "task_transit.h"
 #include "task_wifi.h"
 #include "task_utilities.h"
@@ -29,6 +30,7 @@ static const task_descriptor_s normal_tasks[] = {
     {task_wifi,           "wifi",         1024*4, NULL, TASK_PRIORITY_NORMAL, NULL, true },
     {task_display,        "display",      1024*4, NULL, TASK_PRIORITY_NORMAL, NULL, true },
     {task_transit,        "transit",      1024*20, NULL, TASK_PRIORITY_NORMAL, NULL, true },   /* tinfl + TLS */
+    {task_shake,          "shake",        1024*3, NULL, TASK_PRIORITY_LOW,    NULL, true },
 };
 
 /* MODE_SETUP: access point and setup page instead of Wi-Fi + transit */

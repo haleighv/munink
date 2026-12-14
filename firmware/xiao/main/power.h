@@ -30,7 +30,7 @@ extern "C" {
 
 /* Shake needed to turn it back on after "shutdown", in mg. A deliberate
  * pick-up-and-shake; bumps and door slams stay under it. */
-#define POWER_SHAKE_THRESH_MG   500
+#define POWER_SHAKE_THRESH_MG   800
 
 /* Log why we booted (cold boot, reset, or motion). Call early in app_main. */
 void power_log_wake(void);

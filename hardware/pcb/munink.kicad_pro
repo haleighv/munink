@@ -177,7 +177,7 @@
         },
         {
           "diameter": 0.5,
-          "drill": 0.25
+          "drill": 0.3
         },
         {
           "diameter": 0.6,
@@ -336,7 +336,8 @@
   },
   "schematic": {
     "legacy_lib_dir": "",
-    "legacy_lib_list": []
+    "legacy_lib_list": [],
+    "page_layout_descr_file": "munink.kicad_wks"
   },
   "sheets": [],
   "text_variables": {}

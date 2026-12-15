@@ -22,7 +22,7 @@ LCSC = {
     "USB wires (JST PH4)":  ("C160354", "B4B-PH-SM4-TB(LF)(SN)", "E", ""),
     "LiPo (JST PH2)":       ("C160352", "B2B-PH-SM4-TB(LF)(SN)", "E", ""),
     "Panel FPC 24p 0.5mm (bottom contact)": ("C202112", "FH12-24S-0.5SH(55)", "E", "not FH12A (top contact)"),
-    "SHIP":               ("C318884", "TS-1187A-B-A-B", "B", ""),
+    "BTN":                ("C318884", "TS-1187A-B-A-B", "B", ""),
     "BOOT":               ("C318884", "TS-1187A-B-A-B", "B", ""),
     "NTC 10k B3435":      ("C77131", "NCP15XH103F03RC", "E", ""),
     # Inductors
@@ -41,6 +41,8 @@ LCSC = {
     "10k":                ("C25744", "0402WGF1002TCE", "B", ""),
     "4k7":                ("C25900", "0402WGF4701TCE", "B", ""),
     "100":                ("C25076", "0402WGF1000TCE", "B", ""),
+    "220":                ("C25091", "0402WGF2200TCE", "B", ""),
+    "470":                ("C25117", "0402WGF4700TCE", "B", ""),
     "1k":                 ("C11702", "0402WGF1001TCE", "B", ""),
     "100k":               ("C25741", "0402WGF1003TCE", "B", ""),
     "1M":                 ("C26083", "0402WGF1004TCE", "B", ""),

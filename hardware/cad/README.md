@@ -19,6 +19,8 @@ Axes: X from the front bumper, Y from the display face, Z from the bottom of the
 - 4 x M3 x 6 or 8 mm screws through the cover (counterbored)
 - 2 x M2 x 6 mm screws for the USB-C faceplate (1.7 mm pilot holes)
 - 4 x M2 x 4 mm self-tapping screws for the main board (1.6 mm pilot holes in the standoffs)
+- 2 x 3 mm diffused common-anode RGB LEDs for the headlights (3.1 mm holes in the front face)
+- 1 x 6 x 6 mm tact switch, 9.5 mm tall (3.5 mm round plunger), for the rear button (3.8 mm hole above the USB-C)
 
 ## Print
 
@@ -37,6 +39,8 @@ Axes: X from the front bumper, Y from the display face, Z from the bottom of the
    - Feed the panel ribbon through the board's slot and plug it into J5.
    - Screw the board, parts side out, to the four standoffs with M2 x 4 self-tapping screws.
    - Wire the faceplate's V, D-, D+ and G to J1 (solder) or J2 (JST PH4).
+   - Headlights: push each LED through its hole from inside until the flange stops on the wall, and glue it. Wire each one's anode and R, G, B legs to J6 (A1 R1 G1 B1, A2 R2 G2 B2).
+   - Rear button: glue the tact switch into the square pocket inside the rear wall, plunger through the hole. Wire it to J7.
 5. LiPo: tape it to the inside of the cover with foam tape. Plug it into J3.
 6. Screw on the cover.
 
@@ -45,7 +49,7 @@ Protoboard build (before the main board): wire V to the XIAO's 5V pin and G to G
 ## Known issues
 
 - The panel moves inward when the front is pressed: only tape and the ribs hold it. Fix planned: a printed backer pressing it forward through thin foam (see `docs/ROADMAP.md`).
-- The reset button and the XIAO's USB-C are inside, so flashing means removing the cover.
+- Protoboard build only: the reset button and the XIAO's USB-C are inside, so flashing means removing the cover.
 
 ## Check before printing
 

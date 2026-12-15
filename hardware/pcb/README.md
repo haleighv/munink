@@ -9,8 +9,10 @@ Everything is generated from `design.py`. That one file holds the parts, pins, n
 | File | What |
 |---|---|
 | `design.py` | Parts, pin-to-net maps, placement in enclosure coordinates, board outline, slot, holes |
-| `munink.kicad_sch` | Root schematic; one sheet per subsystem (`usb`, `charger`, `battery`, `buck`, `mcu`, `sensors`, `epaper`, `testpoints` `.kicad_sch`) with KiCad library symbols |
+| `munink.kicad_sch` | Root schematic; one sheet per subsystem (`usb`, `charger`, `battery`, `buck`, `mcu`, `sensors`, `epaper`, `ui`, `testpoints` `.kicad_sch`) with KiCad library symbols |
 | `schlib.py` | Reads KiCad's symbol libraries (from your KiCad install, or `KICAD_SYMBOL_DIR`) and writes them in KiCad 7 syntax |
+| `schcheck.py` | Overlap check for the schematic: text against text, wires, bodies and pins. `gen_sch.py` output should report 0 |
+| `munink.kicad_wks` | Title block in Arial |
 | `munink.kicad_pcb` | Placed, routed and poured board (KiCad 7 format, opens in 8 and 9) |
 | `make_pdfs.py` | Builds `docs/schematic.pdf` and `docs/assy.pdf` (searchable text) |
 | `gen_docs.py` | Fills the part, pin and connection tables in `docs/*.md` from `design.py` and `lcsc.py` |
@@ -46,7 +48,8 @@ Everything is generated from `design.py`. That one file holds the parts, pins, n
   - The panel ribbon plugs into J5, a bottom-contact FPC connector.
 - **Buttons:**
   - BOOT (SW1, GPIO9): setup mode, and download mode if held at reset.
-  - SHIP (SW2, the charger's TS/MR): hold to enter ship mode, hold for 2 s or plug in USB to wake.
+  - BTN (SW2 on the board, plus the rear button wired to J7, both on the charger's TS/MR): press to wake, hold 2 to 3 s for off or mode, hold 10 s for ship mode; press 2 s or plug in USB to wake from ship mode. J8 is a spare second button on IO4.
+- **Headlights:** two 3 mm RGB LEDs wired to J6 at the front edge, driven from IO14, IO15 and IO5 through R14 to R19. See `docs/10-headlights-buttons.md`.
 - **Current jumpers:** 0 Ω resistors. Lift one and put a meter across its pads:
   - JP1 `I_BAT`: everything from the battery.
   - JP2 `I_MCU`: the module.
@@ -127,7 +130,7 @@ kicad-cli pcb export pos --format csv --units mm --side front --use-drill-file-o
 ```
 
 Scripts:
-- `gen_sch.py`: writes the schematic and symbol library.
+- `gen_sch.py`: writes the schematic and symbol library. All text is Arial; pin names and numbers are drawn as symbol text, because KiCad 7 always draws pin text in its stroke font. Active-low pins end in # (TrueType text drops overbars). Run `python3 schcheck.py` after any layout change.
 - `gen_pcb.py`: writes the board: outline, parts, silk, planes and keepouts (including no top-layer tracks under the module).
 - `preroute.py`: hand routes around the TPS62840, whose 0.5 mm pins the autorouter tangles.
 - `cleanup.py`: removes short dangling pieces the router leaves on the hand routes.

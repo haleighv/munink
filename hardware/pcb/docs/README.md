@@ -13,6 +13,7 @@ One file per subsystem. Each one covers what the circuit does, the parts, the pi
 | 7 | E-paper panel power, boost and connector | [07-epaper.md](07-epaper.md) |
 | 8 | Board, layout and fabrication | [08-board-and-fab.md](08-board-and-fab.md) |
 | 9 | Bring-up and test | [09-bringup.md](09-bringup.md) |
+| 10 | Headlights (RGB LEDs) and buttons | [10-headlights-buttons.md](10-headlights-buttons.md) |
 
 Related: [schematic](schematic.pdf), [assembly drawing](assy.pdf), [top copper](top_copper.png), [bottom copper](bottom_copper.png), [silkscreen](top_silk.png), and the board [README](../README.md).
 
@@ -46,6 +47,9 @@ flowchart LR
   MCU <-->|I2C| CHG
   MCU <-->|I2C| GAUGE
   MCU <-->|I2C| SENS
+  MCU -->|LED_R/G/B| HL["J6: two RGB headlights<br/>(hand-wired)"]
+  BTN["Rear button on J7<br/>+ SW2"] -->|TS/MR| CHG
+  CHG -->|CHG_INT| MCU
 ```
 
 ## Power tree
@@ -88,12 +92,16 @@ The three 0 Ω jumpers (JP1 to JP3, 0805) let you lift one end and put an ammete
 | IO2 | 5 | `SENS_ALERT` |
 | IO3 | 6 | `EPD_PWR_EN` |
 | EN | 8 | `ESP_EN` |
+| IO4 | 9 | `BTN2` |
+| IO5 | 10 | `LED_B` |
 | IO0 | 12 | `ACC_INT1` |
 | IO1 | 13 | `CHG_INT` |
 | IO6 | 15 | `I2C_SDA` |
 | IO7 | 16 | `I2C_SCL` |
 | IO12/D- | 17 | `USB_DN` |
 | IO13/D+ | 18 | `USB_DP` |
+| IO14 | 19 | `LED_R` |
+| IO15 | 20 | `LED_G` |
 | IO8 | 22 | `ESP_IO8` |
 | IO9 | 23 | `BTN_BOOT` |
 | IO18 | 24 | `EPD_MOSI` |
@@ -129,4 +137,4 @@ Measure it at JP1 (see [09-bringup.md](09-bringup.md)). Wake-ups for Wi-Fi and p
 - **USB-C breakout on the face:** must have 5.1 kΩ pull-downs on CC1 and CC2, or USB-C to USB-C chargers won't supply 5 V. See [01-usb-input.md](01-usb-input.md).
 - **Panel power-on surge:** the load switch's slow-start pin is open. See [07-epaper.md](07-epaper.md).
 - **L2 saturation current** (370 mA) against the panel boost's unknown peak. See [07-epaper.md](07-epaper.md).
-- **Button access** through the cover for SHIP and BOOT.
+- **Shell holes:** two 3 mm holes in the headlights and one for the rear button beside the USB-C. BOOT (SW1) stays inside, for recovery only.

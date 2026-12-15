@@ -38,6 +38,15 @@ USB_CUT = (12.5, 5.3)
 USB_HOLE_D, USB_HOLE_DX, USB_HOLE_DEPTH = 1.7, 8.39, 4.0
 USB_BOSS_T = 4.0                   # extra rear-wall thickness behind the plate
 
+# --- Headlights and rear button (hardware/pcb J6, J7) ---
+# 3 mm RGB LEDs pushed through from inside: the flange stops on the wall, the dome stands proud
+HEADLIGHT_D = 3.1
+HEADLIGHTS = [(7.5, 12.0), (29.5, 12.0)]           # (Y, Z) on the front face, centered in the grooves
+# Rear button: 6 x 6 mm tact switch, 9.5 mm tall (3.5 mm round plunger), glued into a pocket on the
+# inside of the rear wall with the plunger through the hole. Above the USB-C, centered on it.
+BTN_Y, BTN_Z, BTN_HOLE_D = D / 2 - 1.5, 21.5, 3.8
+BTN_POCKET, BTN_POCKET_WALL, BTN_POCKET_H = 6.3, 1.0, 2.0
+
 # --- Screw posts: M3 heat-set inserts (D5 x L4) ---
 POSTS = [(10, 16), (20, 47), (128, 26), (128, 47)]   # (X, Z)
 POST_D, INSERT_D, INSERT_DEPTH = 8.0, 4.2, 9.0   # deep enough for M3 x 8
@@ -203,6 +212,17 @@ shell = shell.cut(rake_cut(50.5, 54, 7, 30))
 for y0, y1 in ((4, 11), (26, 33)):
     shell = shell.cut(box(-.1, GROOVE, y0, y1, 10, 14))
 shell = shell.cut(box(-.1, GROOVE, 3, 34, 16.5, 17.3))              # bumper line
+
+for y, z in HEADLIGHTS:
+    shell = shell.cut(cq.Workplane("YZ").circle(HEADLIGHT_D / 2).extrude(WALL + 1).translate((-0.5, y, z)))
+
+# Rear button: hole through the wall, square locating pocket inside
+shell = shell.cut(cq.Workplane("YZ").circle(BTN_HOLE_D / 2).extrude(WALL + 1).translate((L - WALL - 0.5, BTN_Y, BTN_Z)))
+_o = BTN_POCKET / 2 + BTN_POCKET_WALL
+pocket = box(L - WALL - BTN_POCKET_H, L - WALL + .01, BTN_Y - _o, BTN_Y + _o, BTN_Z - _o, BTN_Z + _o)
+pocket = pocket.cut(box(L - WALL - BTN_POCKET_H - 1, L - WALL + 1, BTN_Y - BTN_POCKET / 2, BTN_Y + BTN_POCKET / 2,
+                        BTN_Z - BTN_POCKET / 2, BTN_Z + BTN_POCKET / 2))
+shell = shell.union(pocket)
 
 # Rear: back window and tail lights
 shell = shell.cut(box(L - GROOVE, L + .1, 6, 31, 38, 51))

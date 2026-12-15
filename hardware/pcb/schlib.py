@@ -157,9 +157,82 @@ class Sym:
 
     def lib_text(self):
         n = to_v7(self.node)
-        n = list(n)
+        n = pins_as_text(list(n))
         n[1] = q(self.libid)
         return emit(n)
+
+
+FONT = "Arial"
+
+
+def _txt(s, x, y, ang, size, just=None):
+    eff = ["effects", ["font", ["face", q(FONT)], ["size", f"{size:g}", f"{size:g}"]]]
+    if just:
+        eff.append(["justify"] + just.split())
+    return ["text", q(s), ["at", f"{x:.3f}", f"{y:.3f}", str(ang)], eff]
+
+
+def pins_as_text(node):
+    """Draw visible pin names and numbers as symbol text in FONT, then hide KiCad's own pin text.
+
+    KiCad 7 always draws pin text in its stroke font; symbol text can use a TrueType face.
+    Placement follows KiCad: names inside the body (pin_names offset > 0) or above the
+    line (offset 0, numbers then go below); numbers centred above the pin line.
+    """
+    pn = first(node, "pin_names")
+    names_hidden = bool(pn) and "hide" in pn
+    off = 0.508
+    if pn and first(pn, "offset"):
+        off = float(first(pn, "offset")[1])
+    pnum = first(node, "pin_numbers")
+    nums_hidden = bool(pnum) and "hide" in pnum
+    if names_hidden and nums_hidden:
+        return node
+    out = []
+    for c in node:
+        if head(c) == "symbol":
+            c = list(c)
+            extra = []
+            for p in find(c, "pin"):
+                if "hide" in p:
+                    continue
+                at = first(p, "at")
+                x, y, a = float(at[1]), float(at[2]), int(float(at[3])) if len(at) > 3 else 0
+                ln = float(first(p, "length")[1])
+                name, num = unq(first(p, "name")[1]), unq(first(p, "number")[1])
+                # TrueType text in KiCad 7 drops overbars: write active-low as NAME#
+                name = re.sub(r"~\{([^}]*)\}", r"\1#", name)
+                nsz = float(first(first(first(p, "name"), "effects"), "font")[1][1]) if first(first(p, "name"), "effects") else 1.27
+                usz = float(first(first(first(p, "number"), "effects"), "font")[1][1]) if first(first(p, "number"), "effects") else 1.27
+                dx, dy = round(math.cos(math.radians(a))), round(math.sin(math.radians(a)))
+                rx, ry = x + dx * ln, y + dy * ln            # body end of the pin
+                mx, my = x + dx * ln / 2, y + dy * ln / 2
+                horiz = dy == 0
+                show_name = not names_hidden and name not in ("~", "") and nsz > 0
+                show_num = not nums_hidden and num != "" and usz > 0
+                above = usz / 2 + 0.35
+                if show_name and off > 0:
+                    if horiz:
+                        extra.append(_txt(name, rx + dx * off, y, 0, nsz, "left" if dx > 0 else "right"))
+                    else:
+                        extra.append(_txt(name, x, ry + dy * off, 900, nsz, "left" if dy > 0 else "right"))
+                elif show_name:
+                    if horiz:
+                        extra.append(_txt(name, mx, y + nsz / 2 + 0.35, 0, nsz))
+                    else:
+                        extra.append(_txt(name, x - nsz / 2 - 0.35, my, 900, nsz))
+                if show_num:
+                    side = -1 if (show_name and off == 0) else 1
+                    if horiz:
+                        extra.append(_txt(num, mx, y + side * above, 0, usz))
+                    else:
+                        extra.append(_txt(num, x - side * above, my, 900, usz))
+            c += extra
+        out.append(c)
+    out = [c for c in out if head(c) not in ("pin_names", "pin_numbers")]
+    out.insert(2, ["pin_numbers", "hide"])
+    out.insert(3, ["pin_names", ["offset", f"{off:g}"], "hide"])
+    return out
 
 
 def from_lib(libname, sym, libid=None):
@@ -207,6 +280,13 @@ def box(libid, ref, value, sides, width=0, pin_len=2.54, desc=""):
     n_lr = max(len(sides.get("L", [])), len(sides.get("R", [])))
     tb_room = 2.54 if (sides.get("T") or sides.get("B")) else 0
     hh = math.ceil(((n_lr + 1) * 2.54 / 2) / 2.54) * 2.54
+    # room for the vertical names of top and bottom pins, below/above the side pins
+    def vroom(side):
+        its = [i for i in sides.get(side, []) if i]
+        if not its or not (sides.get("L") or sides.get("R")):
+            return 0
+        return math.ceil((max(nlen(i) for i in its) * 0.95 + 0.6) / 2.54) * 2.54
+    top, bot = hh + vroom("T"), -hh - vroom("B")
     pins = []
 
     def pin(num, name, typ, x, y, ang):
@@ -227,7 +307,7 @@ def box(libid, ref, value, sides, width=0, pin_len=2.54, desc=""):
             else:
                 x = -(n - 1) / 2 * 2.54 + i * 2.54
                 x = round(x / 2.54) * 2.54 if n % 2 else round((x - 1.27) / 2.54) * 2.54 + 1.27
-                y = hh + pin_len if side == "T" else -hh - pin_len
+                y = top + pin_len if side == "T" else bot - pin_len
                 pin(num, name, typ, x, y, 270 if side == "T" else 90)
     name = libid.split(":")[1]
 
@@ -240,15 +320,15 @@ def box(libid, ref, value, sides, width=0, pin_len=2.54, desc=""):
         return ["property", q(k), q(v), ["at", f"{x:.2f}", f"{y:.2f}", "0"], eff]
 
     if sides.get("T"):
-        rp, vp = (-hw - 1.27, hh + 2.54, "right"), (-hw - 1.27, hh + 0.4, "right")
+        rp, vp = (-hw - 1.27, top + 2.54, "right"), (-hw - 1.27, top + 0.4, "right")
     else:
-        rp, vp = (-hw, hh + 3.3, "left"), (-hw, hh + 1.0, "left")
+        rp, vp = (-hw, top + 3.3, "left"), (-hw, top + 1.0, "left")
     node = ["symbol", q(name), ["pin_names", ["offset", "1.016"]], ["in_bom", "yes"], ["on_board", "yes"],
             prop("Reference", ref, rp[0], rp[1], just=rp[2]), prop("Value", value, vp[0], vp[1], just=vp[2]),
             prop("Footprint", "", 0, 0, True, None), prop("Datasheet", "", 0, 0, True, None),
             prop("Description", desc, 0, 0, True, None),
             ["symbol", q(name + "_0_1"),
-             ["rectangle", ["start", f"{-hw:.2f}", f"{hh:.2f}"], ["end", f"{hw:.2f}", f"{-hh:.2f}"],
+             ["rectangle", ["start", f"{-hw:.2f}", f"{top:.2f}"], ["end", f"{hw:.2f}", f"{bot:.2f}"],
               ["stroke", ["width", "0.254"], ["type", "default"]], ["fill", ["type", "background"]]]],
             ["symbol", q(name + "_1_1")] + pins]
     return Sym(libid, node)

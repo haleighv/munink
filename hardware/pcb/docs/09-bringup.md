@@ -37,7 +37,8 @@ Use a USB source with a current meter, or a bench supply at 5 V with a 200 mA li
 - [ ] Unplug USB. Plug in the cell. TP17 `BAT_P` = TP3 `VBAT` = cell voltage. The board boots on battery.
 - [ ] MAX17048 `VCELL` within about 20 mV of a meter on TP3.
 - [ ] Plug USB back in. Set ICHG to 300 mA (code 57). The current into the cell rises (measure across JP1, or watch `VBAT` climb). `CHG_INT` pulses on TP15.
-- [ ] SHIP button: hold about 10 s. The board turns off (TP2 about 0 V on battery). Press about 2 s: it comes back.
+- [ ] Button (SW2, or the rear button on J7): hold about 10 s. The board turns off (TP2 about 0 V on battery). Press about 2 s: it comes back.
+- [ ] Headlights and buttons: run the checks in [10-headlights-buttons.md](10-headlights-buttons.md).
 
 ## 5. Panel
 

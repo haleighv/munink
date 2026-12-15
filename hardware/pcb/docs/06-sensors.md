@@ -59,7 +59,7 @@ Both share the I2C bus and the switched `3V3_SENS` rail.
 <!-- gen:links Sensors -->
 | Net | Here | Also in | Test point |
 |---|---|---|---|
-| `3V3` | JP3.1 | 3V3 buck, Charger, E-paper, MCU | TP4 |
+| `3V3` | JP3.1 | 3V3 buck, Charger, E-paper, Headlights and buttons, MCU | TP4 |
 | `ACC_INT1` | U6.12 | MCU |  |
 | `I2C_SCL` | U6.1, U7.2 | Battery, Charger, MCU | TP14 |
 | `I2C_SDA` | U6.4, U7.1 | Battery, Charger, MCU | TP13 |

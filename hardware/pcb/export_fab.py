@@ -3,7 +3,7 @@ import csv, collections, glob, os, re, zipfile
 import design as D
 from lcsc import LCSC
 
-HAND = {"J1"}                      # through-hole pads for the USB wires: soldered by hand
+HAND = {"J1", "J6", "J7", "J8"}    # through-hole pads for wires (USB, headlights, buttons): soldered by hand
 SKIP = ("TP", "H", "FID")
 
 rows = collections.OrderedDict()

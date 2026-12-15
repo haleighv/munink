@@ -73,8 +73,10 @@ two("C2", "10u 10V", "C0603", "VSYS", "GND", (83.6, 24.2, 90), group=G)
 two("C3", "1u 10V", "C0402", "VBAT", "GND", (83.0, 27.2, 0), group=G)
 two("RT1", "NTC 10k B3435", "R0402", "CHG_TS", "GND", (77.6, 26.6, 90),
     mpn="NCP15XH103F03RC", group=G)
-part("SW2", "SHIP", "Button_Switch_SMD:SW_Push_1P1T_XKB_TS-1187A", {"1": "CHG_TS", "2": "GND"},
-     (47.5, 29.0, 0), mpn="TS-1187A-B-A-B", label="SHIP", group=G)
+# SW2 is the user button (bench copy of the rear button on J7): the charger times presses on
+# TS/MR and raises CHG_INT; a long press resets or ships the board even if the firmware is hung.
+part("SW2", "BTN", "Button_Switch_SMD:SW_Push_1P1T_XKB_TS-1187A", {"1": "CHG_TS", "2": "GND"},
+     (47.5, 29.0, 0), mpn="TS-1187A-B-A-B", label="BTN", group=G)
 two("R1", "10k", "R0402", "CHG_INT", "3V3", (77.2, 21.4, 0), group=G)
 
 # ---------------------------------------------------------------- Battery
@@ -118,9 +120,9 @@ two("R4", "267k 1%", "R0402", "BUCK_VSET", "GND", (93.0, 29.5, 0), group=G)
 # ---------------------------------------------------------------- MCU
 G = "MCU"
 esp = {"1": "GND", "2": "GND", "3": "3V3_MCU", "4": None, "5": "SENS_ALERT", "6": "EPD_PWR_EN",
-       "7": None, "8": "ESP_EN", "9": None, "10": None, "11": "GND", "12": "ACC_INT1",
+       "7": None, "8": "ESP_EN", "9": "BTN2", "10": "LED_B", "11": "GND", "12": "ACC_INT1",
        "13": "CHG_INT", "14": "GND", "15": "I2C_SDA", "16": "I2C_SCL", "17": "USB_DN",
-       "18": "USB_DP", "19": None, "20": None, "21": None, "22": "ESP_IO8", "23": "BTN_BOOT",
+       "18": "USB_DP", "19": "LED_R", "20": "LED_G", "21": None, "22": "ESP_IO8", "23": "BTN_BOOT",
        "24": "EPD_MOSI", "25": "EPD_SCK", "26": "EPD_CS", "27": "EPD_DC", "28": "EPD_RST",
        "29": "EPD_BUSY", "30": "UART_RX", "31": "UART_TX", "32": None, "33": None, "34": None,
        "35": None}
@@ -223,6 +225,28 @@ for i, (net, x, z) in enumerate([
         ("EPD_VSH2", 104.6, 41.8)]):
     two(f"C{18 + i}", "1u 25V", "C0603", net, "GND", (x, z, 90), group=G)
 
+# ---------------------------------------------------------------- Headlights and buttons
+# Two through-hole 3 mm common-anode RGB LEDs in the bus's headlights, wired to J6 at the front
+# edge; both show the same color. Each LED has its own resistors so neither hogs the current.
+# The rear button (beside the USB-C) wires to J7, in parallel with SW2 on TS/MR. J8 is a spare
+# second button on IO4 (wake-capable), unpopulated by default.
+G = "Headlights and buttons"
+HL = ["3V3", "HL1_R", "HL1_G", "HL1_B", "3V3", "HL2_R", "HL2_G", "HL2_B"]
+part("J6", "Headlights (wires)", "Connector_PinHeader_2.54mm:PinHeader_1x08_P2.54mm_Vertical",
+     {str(i + 1): n for i, n in enumerate(HL)}, (27.0, 35.0, 0),
+     names={str(i + 1): n for i, n in enumerate(["A1", "R1", "G1", "B1", "A2", "R2", "G2", "B2"])},
+     label="HEADLIGHTS", group=G)
+for i, (led, col, val) in enumerate([(1, "R", "470"), (1, "G", "220"), (1, "B", "100"),
+                                     (2, "R", "470"), (2, "G", "220"), (2, "B", "100")]):
+    two(f"R{14 + i}", val, "R0402", f"LED_{col}", f"HL{led}_{col}", (31.0 + 2.0 * i, 17.5, 90), group=G)
+part("J7", "Button (wires)", "Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical",
+     {"1": "CHG_TS", "2": "GND"}, (104.6, 51.5, 270), names={"1": "BTN", "2": "GND"},
+     label="BTN", group=G)
+part("J8", "Button 2 (wires, spare)", "Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical",
+     {"1": "BTN2", "2": "GND"}, (98.0, 51.5, 270), names={"1": "BTN2", "2": "GND"},
+     label="BTN2", group=G)
+two("R20", "10k", "R0402", "3V3", "BTN2", (95.0, 51.5, 0), group=G)
+
 # ---------------------------------------------------------------- Test points
 G = "Test points"
 TPS = ["VBUS", "VSYS", "VBAT", "3V3", "3V3_EPD", "GND",
@@ -230,7 +254,7 @@ TPS = ["VBUS", "VSYS", "VBAT", "3V3", "3V3_EPD", "GND",
        "I2C_SDA", "I2C_SCL", "CHG_INT", "EPD_BUSY", "BAT_P", "GND"]
 for i, net in enumerate(TPS):
     col, row = i % 3, i // 3
-    part(f"TP{i + 1}", net, "TP", {"1": net}, (29.0 + col * 5.0, 50.0 - row * 5.5, 0),
+    part(f"TP{i + 1}", net, "TP", {"1": net}, (31.5 + col * 5.0, 50.0 - row * 5.5, 0),
          label=net, group=G)
 
 # ---------------------------------------------------------------- Mechanical

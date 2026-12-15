@@ -91,8 +91,7 @@ def schematic():
     story = [Paragraph(f"munink main board rev {REV}: parts list", H1),
              Paragraph("Every part on the schematic, with the manufacturer part number and the LCSC "
                        "number used for JLCPCB assembly. Test points, mounting holes and fiducials are "
-                       "listed in assy.pdf. Active-low pin names appear in the schematic search text "
-                       "as ~{NAME}, for example TS/~{MR}.", BODY),
+                       "listed in assy.pdf. Active-low pin names end in #, for example INT# and TS/MR#.", BODY),
              Spacer(1, 4 * mm),
              grid(parts_rows(), [18 * mm, 42 * mm, 52 * mm, 24 * mm, 10 * mm, 70 * mm, 36 * mm])]
     doc.build(story, onFirstPage=footer("schematic parts list"), onLaterPages=footer("schematic parts list"))

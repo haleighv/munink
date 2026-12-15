@@ -34,24 +34,24 @@ All on the top side, 1.0 mm pads, in a 3 × 6 grid at the front end of the board
 <!-- gen:testpoints -->
 | TP | Net | Position X, Z |
 |---|---|---|
-| TP1 | `VBUS` | 4.0, 41.0 |
-| TP2 | `VSYS` | 9.0, 41.0 |
-| TP3 | `VBAT` | 14.0, 41.0 |
-| TP4 | `3V3` | 4.0, 35.5 |
-| TP5 | `3V3_EPD` | 9.0, 35.5 |
-| TP6 | `GND` | 14.0, 35.5 |
-| TP7 | `USB_DP` | 4.0, 30.0 |
-| TP8 | `USB_DN` | 9.0, 30.0 |
-| TP9 | `UART_TX` | 14.0, 30.0 |
-| TP10 | `UART_RX` | 4.0, 24.5 |
-| TP11 | `ESP_EN` | 9.0, 24.5 |
-| TP12 | `BTN_BOOT` | 14.0, 24.5 |
-| TP13 | `I2C_SDA` | 4.0, 19.0 |
-| TP14 | `I2C_SCL` | 9.0, 19.0 |
-| TP15 | `CHG_INT` | 14.0, 19.0 |
-| TP16 | `EPD_BUSY` | 4.0, 13.5 |
-| TP17 | `BAT_P` | 9.0, 13.5 |
-| TP18 | `GND` | 14.0, 13.5 |
+| TP1 | `VBUS` | 6.5, 41.0 |
+| TP2 | `VSYS` | 11.5, 41.0 |
+| TP3 | `VBAT` | 16.5, 41.0 |
+| TP4 | `3V3` | 6.5, 35.5 |
+| TP5 | `3V3_EPD` | 11.5, 35.5 |
+| TP6 | `GND` | 16.5, 35.5 |
+| TP7 | `USB_DP` | 6.5, 30.0 |
+| TP8 | `USB_DN` | 11.5, 30.0 |
+| TP9 | `UART_TX` | 16.5, 30.0 |
+| TP10 | `UART_RX` | 6.5, 24.5 |
+| TP11 | `ESP_EN` | 11.5, 24.5 |
+| TP12 | `BTN_BOOT` | 16.5, 24.5 |
+| TP13 | `I2C_SDA` | 6.5, 19.0 |
+| TP14 | `I2C_SCL` | 11.5, 19.0 |
+| TP15 | `CHG_INT` | 16.5, 19.0 |
+| TP16 | `EPD_BUSY` | 6.5, 13.5 |
+| TP17 | `BAT_P` | 11.5, 13.5 |
+| TP18 | `GND` | 16.5, 13.5 |
 <!-- /gen -->
 
 ## Design rules (net classes)
@@ -92,7 +92,8 @@ flowchart LR
 ```
 
 - **Full rebuild:** `./fullrun.sh` runs everything from `gen_sch.py` to the DRC. It re-routes the whole board, so the copper changes every time.
-- **Hand edit after routing:** rev A has one change made after the final route. The LIS2DW12's SA0 pin was moved from GND to `3V3_SENS` with a short track (pad 2 to pad 3) and one GND via removed. That edit lives only in `munink.kicad_pcb`. A full rebuild reproduces it from `design.py`, but with different routing.
+- **Finished by hand after Freerouting:** the last full route (with the headlights and buttons) left two connections open: `HL1_R` (R14 to J6 pin 2) and `SENS_ALERT` (U3 pin 5). A small grid router added them, then `cleanup.py`, `silk_place.py` and DRC ran as usual. Those two tracks, and the J6 pin-label silk, live only in `munink.kicad_pcb`. A full rebuild gives different routing and may need the same touch-up.
+- **Hand-soldered pads:** J1 (USB), J6 (headlights), J7 (rear button) and J8 (spare button) are left out of the JLC BOM and CPL. Solder the wires from the parts side and trim them flush on the panel side.
 - **Symbol UUIDs:** `gen_sch.py` reuses the symbol UUIDs in `sym_uuids.json`, so regenerating the schematic doesn't break the board's links to it.
 - **Fab files only:** after any board edit, run `python3 export_fab.py`, then `python3 gen_docs.py`.
 

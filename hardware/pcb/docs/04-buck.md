@@ -38,7 +38,7 @@ U2 steps `VSYS` (4.5 V on USB, about the cell voltage on battery) down to `3V3` 
 <!-- gen:links 3V3 buck -->
 | Net | Here | Also in | Test point |
 |---|---|---|---|
-| `3V3` | U2.8, L1.2, C7.1 | Charger, E-paper, MCU, Sensors | TP4 |
+| `3V3` | U2.8, L1.2, C7.1 | Charger, E-paper, Headlights and buttons, MCU, Sensors | TP4 |
 | `VSYS` | U2.2, U2.4, C6.1 | Charger | TP2 |
 <!-- /gen -->
 

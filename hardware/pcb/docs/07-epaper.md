@@ -89,7 +89,7 @@ J5 pad n carries panel pin n. The table shows each pad's panel signal as "pin:na
 <!-- gen:links E-paper -->
 | Net | Here | Also in | Test point |
 |---|---|---|---|
-| `3V3` | U8.1, C14.1 | 3V3 buck, Charger, MCU, Sensors | TP4 |
+| `3V3` | U8.1, C14.1 | 3V3 buck, Charger, Headlights and buttons, MCU, Sensors | TP4 |
 | `EPD_BUSY` | J5.9 | MCU | TP16 |
 | `EPD_CS` | J5.12 | MCU |  |
 | `EPD_DC` | J5.11 | MCU |  |

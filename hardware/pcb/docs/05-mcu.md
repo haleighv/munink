@@ -38,8 +38,8 @@ U5 runs everything: Wi-Fi to fetch Muni arrivals, SPI to the panel, I2C to the c
 | 6 | IO3 | `EPD_PWR_EN` |
 | 7 | NC | not connected |
 | 8 | EN | `ESP_EN` |
-| 9 | IO4 | not connected |
-| 10 | IO5 | not connected |
+| 9 | IO4 | `BTN2` |
+| 10 | IO5 | `LED_B` |
 | 11 | GND | `GND` |
 | 12 | IO0 | `ACC_INT1` |
 | 13 | IO1 | `CHG_INT` |
@@ -48,8 +48,8 @@ U5 runs everything: Wi-Fi to fetch Muni arrivals, SPI to the panel, I2C to the c
 | 16 | IO7 | `I2C_SCL` |
 | 17 | IO12/D- | `USB_DN` |
 | 18 | IO13/D+ | `USB_DP` |
-| 19 | IO14 | not connected |
-| 20 | IO15 | not connected |
+| 19 | IO14 | `LED_R` |
+| 20 | IO15 | `LED_G` |
 | 21 | NC | not connected |
 | 22 | IO8 | `ESP_IO8` |
 | 23 | IO9 | `BTN_BOOT` |
@@ -73,8 +73,9 @@ U5 runs everything: Wi-Fi to fetch Muni arrivals, SPI to the panel, I2C to the c
 <!-- gen:links MCU -->
 | Net | Here | Also in | Test point |
 |---|---|---|---|
-| `3V3` | JP2.1, R8.2, R9.2, R10.2 | 3V3 buck, Charger, E-paper, Sensors | TP4 |
+| `3V3` | JP2.1, R8.2, R9.2, R10.2 | 3V3 buck, Charger, E-paper, Headlights and buttons, Sensors | TP4 |
 | `ACC_INT1` | U5.12 | Sensors |  |
+| `BTN2` | U5.9 | Headlights and buttons |  |
 | `CHG_INT` | U5.13 | Charger | TP15 |
 | `EPD_BUSY` | U5.29 | E-paper | TP16 |
 | `EPD_CS` | U5.26 | E-paper |  |
@@ -85,6 +86,9 @@ U5 runs everything: Wi-Fi to fetch Muni arrivals, SPI to the panel, I2C to the c
 | `EPD_SCK` | U5.25 | E-paper |  |
 | `I2C_SCL` | U5.16, R9.1 | Battery, Charger, Sensors | TP14 |
 | `I2C_SDA` | U5.15, R8.1 | Battery, Charger, Sensors | TP13 |
+| `LED_B` | U5.10 | Headlights and buttons |  |
+| `LED_G` | U5.20 | Headlights and buttons |  |
+| `LED_R` | U5.19 | Headlights and buttons |  |
 | `SENS_ALERT` | U5.5, R10.1 | Battery, Sensors |  |
 | `USB_DN` | U5.17 | USB input | TP8 |
 | `USB_DP` | U5.18 | USB input | TP7 |
@@ -98,13 +102,13 @@ U5 runs everything: Wi-Fi to fetch Muni arrivals, SPI to the panel, I2C to the c
   - IO8 is held high by R7. IO9 is held high by R6, and SW1 (BOOT) pulls it low.
   - Download mode = IO9 low and IO8 high at reset. Hold BOOT, then pulse `ESP_EN` (or power-cycle), then release BOOT.
   - With USB connected, `esptool` normally does this by itself, so BOOT is only for recovery.
-- **Other strapping pins left unconnected:** IO4 and IO5 (MTMS, MTDI) and IO15 (JTAG source select) have suitable internal defaults.
+- **Other strapping pins:** IO4 and IO5 (MTMS, MTDI) and IO15 (JTAG source select). IO5 and IO15 drive headlight LEDs, and IO4 goes to the spare button with a pull-up. All only pull toward 3V3, which matches their defaults.
 - **Deep-sleep wake:**
   - On the C6, only the low-power GPIOs (IO0 to IO7) can wake the chip from deep sleep or hold a level in it.
   - The three interrupt lines are on IO0 (`ACC_INT1`), IO1 (`CHG_INT`) and IO2 (`SENS_ALERT`).
   - The panel enable is on IO3 (`EPD_PWR_EN`), so firmware can hold it low through sleep. R11 also holds it low.
 - **Interfaces:** the panel SPI is on IO18 to IO23, I2C on IO6 and IO7 (any GPIO works on the C6), and USB on IO12 and IO13 (fixed). UART0 (TXD0, RXD0) goes to test points TP9 and TP10 for logs and recovery.
-- **Free pins:** IO4, IO5, IO14 and IO15 are unconnected and available for bodge wires.
+- **Headlights and spare button:** IO14 (`LED_R`), IO15 (`LED_G`) and IO5 (`LED_B`) sink the headlight LEDs. IO4 (`BTN2`) is the spare second button, a wake pin. See [10-headlights-buttons.md](10-headlights-buttons.md). No GPIOs are left free.
 - **Antenna:**
   - The antenna end of the module sits on the board edge.
   - Espressif's footprint carries a keepout on all four copper layers under the antenna. No copper, vias or pours are there.

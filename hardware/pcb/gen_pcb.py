@@ -230,7 +230,7 @@ def build(out="munink.kicad_pcb"):
             text(board, p["label"], x + 2.2, z, h=0.7, t=0.12, angle=90)
     small = dict(h=0.7, t=0.12)
     # Connectors and buttons: ref plus function, placed by hand
-    for ref in ("J1", "J2", "J3", "J5", "SW1", "SW2"):
+    for ref in ("J1", "J2", "J3", "J5", "J6", "J7", "J8", "SW1", "SW2"):
         fps[ref].Reference().SetVisible(False)
     text(board, "J1 USB (wires)", 75.2, 16.3, **small)
     for lab, px in zip(("V", "D-", "D+", "G"), (79.0, 76.46, 73.92, 71.38)):
@@ -244,8 +244,20 @@ def build(out="munink.kicad_pcb"):
     text(board, "J5 PANEL FPC", 118.6, 35.9, angle=90, **small)
     text(board, "1", 122.05, 30.15, **small)
     text(board, "SW1 BOOT", 47.5, 41.2)
-    text(board, "SW2 SHIP", 47.5, 32.7)
-    text(board, "TEST POINTS", 34.0, 53.2)
+    text(board, "SW2 BTN", 47.5, 32.7)
+    # J6 headlights: pin names beside the pads, title below
+    # front: one letter per pin (TP labels leave no room for more); back: full names
+    for i, lab in enumerate(("A1", "R1", "G1", "B1", "A2", "R2", "G2", "B2")):
+        text(board, lab[0], 28.85, 35.0 - 2.54 * i, **small)
+        text(board, lab, 29.2, 35.0 - 2.54 * i, layer=pcbnew.B_SilkS, mirror=True, **small)
+    text(board, "J6", 27.0, 36.9, **small)
+    text(board, "J6 HEADLIGHTS", 31.0, 37.5, layer=pcbnew.B_SilkS, mirror=True, **small)
+    # J7 rear button, J8 spare button
+    text(board, "J7 BTN", 105.87, 53.45, **small)
+    text(board, "J8 BTN2", 99.27, 53.45, **small)
+    for lab, px in (("B", 104.6), ("G", 107.14), ("B2", 98.0), ("G", 100.54)):
+        text(board, lab, px, 49.75, **small)
+    text(board, "TEST POINTS", 36.5, 53.2)
     text(board, "munink  rev A  2026-12", 60, 52.2, h=1.2, t=0.2)
     text(board, "PARTS SIDE FACES COVER", 60, 50.0)
     text(board, "munink rev A", 60, 30, layer=pcbnew.B_SilkS, h=1.5, t=0.2, mirror=True)

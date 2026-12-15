@@ -41,7 +41,7 @@ def parts(group):
         lc, mpn, cls, _ = LCSC.get(p["value"], ("", p["mpn"], "", ""))
         if p["ref"].startswith(("TP", "H", "FID")):
             lc, mpn, cls = "", "", ""
-        if p["ref"] == "J1":
+        if p["ref"] in ("J1", "J6", "J7", "J8"):
             lc, cls = "hand-solder", ""
         rows.append([p["ref"], p["value"], f"`{short_fp(p['fp'])}`", mpn or "", lc, cls, pos(p)])
     return table(["Ref", "Value", "Footprint", "MPN", "LCSC", "JLC", "Position X, Z, rot"], rows)

@@ -10,9 +10,9 @@ protoboard.
 
 Ordered by what's needed before a unit leaves the house.
 
-- [ ] **Screen flashing.** Updates look like a strobe. Check that partial
-      refresh is really used between full refreshes, and do a full refresh
-      only when changing screens or clearing ghosting (now every 10th update).
+- [x] **Screen flashing.** Every screen change is now a partial refresh; the
+      last frame survives deep sleep in RTC memory. Full refresh only on
+      power-on, after a failed draw, on `clear`, and every 30 updates.
 - [ ] **OTA updates.** The only way to fix a unit at a friend's house. Two
       app partitions with rollback; fits in the 4 MB flash.
 - [ ] **Flash logging and core dumps.** Log ring buffer in flash, core dump
@@ -38,13 +38,10 @@ Ordered by what's needed before a unit leaves the house.
       - About 4 to 6 requests an hour, well under 511's 60 per hour.
       - Measure one wake cycle at JP1 on the new board to replace the
         0.1 mAh-per-update estimate.
-- [ ] **Mode switch.** Pick between shake-to-wake, arrival-scheduled and
-      every-minute (plugged in). Options:
-      - Rev A, no new hardware: a setting on the setup page, a short press of
-        SHIP (arrives as a `CHG_INT` pulse on IO1, which can wake the C6), or
-        a double tap on the LIS2DW12.
-      - Rev B: a slide switch on IO4 or IO5, which are free and can be read
-        and wake the chip in deep sleep.
+- [ ] **Mode select.** Pick between shake-to-wake, arrival-scheduled and
+      every-minute (plugged in), with the one user button (hold 2 to 3 s to
+      cycle, shown on screen) or a setting on the setup page. No slide
+      switch: IO4 and IO5 now go to the spare button and the headlights.
 - [ ] **Battery reading and UI.** Read the D1 divider right after wake, before
       Wi-Fi starts. Battery level on screen, low-battery warning, and refuse to
       wake (sleep without the motion wake) below about 3.4 V.
@@ -63,8 +60,16 @@ Ordered by what's needed before a unit leaves the house.
 - [ ] **Fuel gauge** (MAX17048) for a real battery percentage.
 - [ ] **USB power detect on a wake-capable pin:** plug in to power on, and a
       charging indicator on screen.
-- [ ] **Button on a wake-capable pin:** short press wakes, long press enters
-      Wi-Fi setup, longer press factory resets.
+- [x] **One user button,** on the rear wall beside the USB-C, wired to J7
+      (SW2 on the board in parallel). It sits on the charger's TS/MR pin, so
+      the charger times presses and raises `CHG_INT` (IO1, a wake pin):
+      press to wake, hold 2 to 3 s for off or mode, hold 10 s for ship mode.
+      J8 is a spare second button on IO4.
+- [x] **RGB headlights:** two 3 mm common-anode RGB LEDs in the headlights,
+      wired to J6, driven from IO14, IO15 and IO5 through R14 to R19.
+- [ ] **Headlight and button firmware:** status colors (charging, Wi-Fi
+      setup, fetching, errors, shutting down, low battery), charging color
+      from the charger's status, and the press-length actions.
 - [ ] **Cheaper I2C accelerometer.** ST LIS2DW12: built-in wake-up and tap
       detection at about 1 uA.
 - [ ] **Low quiescent-current regulator.** The XIAO's regulator is a large
@@ -74,7 +79,8 @@ Ordered by what's needed before a unit leaves the house.
 
 - [ ] **Screen retention.** The panel pushes in when the front is pressed.
       Add a printed backer that presses it forward through thin foam.
-- [ ] **Enclosure for the custom PCB:** standoffs, button access, USB-C.
+- [ ] **Enclosure for the custom PCB:** standoffs, USB-C, two 3.1 mm holes
+      in the headlights, and a hole for the rear button beside the USB-C.
 - [ ] **Thermal policy.** Charger thermistor plus the C6's internal sensor.
       No charging below 0 C or above 45 C; warn when it sits in hot sun.
       The panel is rated 0 to 50 C.

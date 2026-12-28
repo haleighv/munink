@@ -29,6 +29,7 @@
 #include "freertos/task.h"
 #include "esp_crt_bundle.h"
 #include "esp_http_client.h"
+#include "esp_ota_ops.h"
 
 #define TRANSIT_URL_FMT \
     "https://api.511.org/transit/StopMonitoring?api_key=%s&agency=SF&stopCode=%s&format=json"
@@ -165,6 +166,26 @@ static void initialize(void)
     configASSERT(result_lock != NULL);
 }
 
+/* A new image boots "pending verify" after an OTA update; the bootloader
+ * rolls it back on the next reset unless it's confirmed. The first good
+ * fetch (Wi-Fi, TLS, the API and the parser all working) confirms it. */
+static void confirm_firmware_once(void)
+{
+    static bool done;
+    if (done) {
+        return;
+    }
+    done = true;
+
+    esp_ota_img_states_t st;
+    const esp_partition_t *run = esp_ota_get_running_partition();
+    if (run != NULL && esp_ota_get_state_partition(run, &st) == ESP_OK &&
+        st == ESP_OTA_IMG_PENDING_VERIFY) {
+        esp_err_t err = esp_ota_mark_app_valid_cancel_rollback();
+        LOG_I("new firmware confirmed: %s", esp_err_to_name(err));
+    }
+}
+
 void task_transit(void *arg)
 {
     (void)arg;
@@ -194,6 +215,7 @@ void task_transit(void *arg)
         xSemaphoreGive(result_lock);
 
         if (rc == 0) {
+            confirm_firmware_once();
             LOG_I("%u arrivals", arrivals.count);
         } else {
             LOG_W("fetch failed: %d", rc);

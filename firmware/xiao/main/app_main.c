@@ -11,6 +11,7 @@
  */
 #define LOG_TAG "main"
 #include "board.h"
+#include "factory.h"
 #include "log.h"
 #include "mode.h"
 #include "power.h"
@@ -20,6 +21,8 @@
 #include "esp_app_desc.h"
 #include "esp_err.h"
 #include "nvs_flash.h"
+
+#include <string.h>
 
 void app_main(void)
 {
@@ -33,6 +36,13 @@ void app_main(void)
         err = nvs_flash_init();
     }
     ESP_ERROR_CHECK(err);
+
+    /* Factory data (read-only partition): board ID, default API key */
+    factory_init();
+    const char *fb = factory_board();
+    if (fb[0] != '\0' && strcmp(fb, BOARD_ID) != 0) {
+        LOG_E("firmware is for board %s, but this unit is %s", BOARD_ID, fb);
+    }
 
     /* RF switch, SPI bus, display, accelerometer, settings store */
     err = board_init();

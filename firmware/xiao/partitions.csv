@@ -1,0 +1,13 @@
+# munink flash map, 4 MB (ESP32-C6-MINI-1-N4 and XIAO ESP32C6).
+# Layout, sizes and the reasons: docs/FLASH.md. The bootloader (0x0) and
+# this table (CONFIG_PARTITION_TABLE_OFFSET = 0x10000) come first.
+# Can't change by OTA: a new layout means reflashing over USB.
+#
+# Name,    Type, SubType,  Offset,   Size,     Flags
+nvs,       data, nvs,      0x11000,  0x6000,
+otadata,   data, ota,      0x17000,  0x2000,
+fctry,     data, nvs,      0x19000,  0x3000,   readonly
+ota_0,     app,  ota_0,    0x20000,  0x1C0000,
+ota_1,     app,  ota_1,    0x1E0000, 0x1C0000,
+coredump,  data, coredump, 0x3A0000, 0x20000,
+log,       data, 0x40,     0x3C0000, 0x40000,

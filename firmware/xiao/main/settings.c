@@ -9,6 +9,7 @@
  */
 #define LOG_TAG "settings"
 #include "settings.h"
+#include "factory.h"
 #include "log.h"
 
 #include <stdio.h>
@@ -56,6 +57,14 @@ void settings_init(hal_kvs_s *kvs)
         char serial[CONFIG_SERIAL_MAX + 1];
         snprintf(serial, sizeof(serial), "MUN-%02X%02X%02X", mac[3], mac[4], mac[5]);
         default_value(CONFIG_SERIAL, serial);
+    }
+
+    /* The factory API key is the default, kept in RAM only: a key saved
+     * with "config set api_key" (or the setup page) wins, and clearing
+     * that falls back to this one on the next boot */
+    if (cfg.api_key[0] == '\0' && factory_api_key()[0] != '\0') {
+        snprintf(cfg.api_key, sizeof(cfg.api_key), "%s", factory_api_key());
+        LOG_I("api_key from factory data");
     }
 
 #ifdef WIFI_SSID

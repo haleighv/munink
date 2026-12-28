@@ -1,0 +1,20 @@
+menu "munink"
+
+    config MUNINK_BOARD
+        string "Board ID"
+        default "proto"
+        help
+            The board this firmware is built for: "proto" (XIAO ESP32C6 on
+            the protoboard) or "revA" (the custom board). At boot it's
+            checked against the board in the unit's factory data
+            (scripts/provision.sh), and "sys info" shows both.
+
+    config MUNINK_RELEASE
+        bool "Release build"
+        default n
+        help
+            Builds for other people's units. The CLI starts at the user
+            level and "unlock <password>" only opens diagnostics; the dev
+            level isn't reachable.
+
+endmenu

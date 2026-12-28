@@ -23,6 +23,11 @@
 #include "hal_accel.h"
 #include "hal_kvs.h"
 #include "ssd1680.h"
+#include "sdkconfig.h"
+
+/* Board ID, from menuconfig (CONFIG_MUNINK_BOARD). Must match the "board"
+ * key in the unit's factory data; see factory.h. */
+#define BOARD_ID            CONFIG_MUNINK_BOARD
 
 /* Shared SPI bus (SPI2) */
 #define PIN_SPI_SCK         19      /* D8 */

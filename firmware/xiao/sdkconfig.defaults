@@ -9,5 +9,27 @@ CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
 # "tasks" CLI command (uxTaskGetSystemState)
 CONFIG_FREERTOS_USE_TRACE_FACILITY=y
 
-# 1.5 MB app slot instead of 1 MB: TLS + cert bundle outgrew the default
-CONFIG_PARTITION_TABLE_SINGLE_APP_LARGE=y
+# Flash map (docs/FLASH.md): two 1.75 MB OTA slots, factory data, core
+# dump and log. The table sits at 0x10000, not 0x8000, so the bootloader
+# has room to grow when secure boot and flash encryption are turned on.
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+CONFIG_PARTITION_TABLE_OFFSET=0x10000
+
+# OTA: a new image boots "pending verify" and rolls back unless the app
+# confirms it (first good fetch, task_transit.c)
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+
+# Core dump to the "coredump" partition on a panic or watchdog, ELF format
+# so scripts/coredump.sh (idf.py coredump-info) can decode it
+CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH=y
+CONFIG_ESP_COREDUMP_DATA_FORMAT_ELF=y
+
+# Wi-Fi credentials live in our settings (namespace "munink"), so the
+# driver never keeps its own copy and a factory reset really clears them
+CONFIG_ESP_WIFI_NVS_ENABLED=n
+
+# Security features, planned but OFF (docs/FLASH.md "Security plan"):
+# CONFIG_SECURE_BOOT, CONFIG_SECURE_FLASH_ENC_ENABLED,
+# CONFIG_NVS_ENCRYPTION, CONFIG_SECURE_SIGNED_APPS_NO_SECURE_BOOT.
+# Each burns eFuses or needs a signing key; don't turn them on casually.

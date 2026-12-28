@@ -15,3 +15,7 @@ dependencies.lock
 firmware/xiao/main/secrets.h
 .cache/
 _to_delete/
+
+# Per-unit factory secrets (scripts/provision.sh) and archived ELFs
+firmware/factory/
+firmware/elf/

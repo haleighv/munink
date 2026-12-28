@@ -14,6 +14,7 @@ idf_component_register(
          "spi_bus.c"
          "board.c"
          "settings.c"
+         "factory.c"
          "mode.c"
          "task_setup.c"
          "power.c"
@@ -53,4 +54,9 @@ idf_component_register(
              esp_rom
              esp_app_format
              nvs_flash
+             app_update
+             esp_partition
+             espcoredump
+             bootloader_support
+             efuse
 )

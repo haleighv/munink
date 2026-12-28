@@ -10,7 +10,7 @@
  * - Each file sets its tag before including this header:
  *       #define LOG_TAG "cli"
  *       #include "log.h"
- * - Runtime level: esp_log_level_set() (see the "log_level" CLI command).
+ * - Runtime level: esp_log_level_set() (see the "sys log" CLI command).
  * - ESP_LOGx adds the newline, so messages don't end in "\n".
  *
  * Author: Haleigh (haleighv)

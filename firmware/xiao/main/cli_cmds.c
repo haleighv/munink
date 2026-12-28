@@ -3,7 +3,12 @@
  *
  * Board commands. Each handler prints with cli_printf() and returns
  * CLI_OK, or CLI_ERR_ARGS to have the CLI print its usage line.
- * Add a command: write a cmd_x() and add a row to cli_cmds[].
+ * Add a command: write a cmd_x() and add a row to the table for its
+ * module (sys_rows, flash_rows) or to root_rows, with the lowest level
+ * that should see it:
+ * - user: what a locked unit shows, status and setup only
+ * - diag: diagnostics, after "unlock <password>"
+ * - dev:  everything; dev builds start here, release builds never get it
  *
  * Author: Haleigh (haleighv)
  * Copyright (c) 2026 haleighv
@@ -11,6 +16,7 @@
  */
 #include "cli_cmds.h"
 #include "board.h"
+#include "factory.h"
 #include "mode.h"
 #include "power.h"
 #include "settings.h"
@@ -26,6 +32,11 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "esp_app_desc.h"
+#include "esp_core_dump.h"
+#include "esp_efuse.h"
+#include "esp_ota_ops.h"
+#include "esp_partition.h"
+#include "esp_secure_boot.h"
 #include "esp_log.h"
 #include "esp_mac.h"
 #include "esp_netif.h"
@@ -206,7 +217,7 @@ static const char *const level_names[] = {
 
 /* Sets every tag. ESP_LOGD/V only print if CONFIG_LOG_MAXIMUM_LEVEL
  * compiled them in. */
-static cli_status_t cmd_loglevel(cli_s *cli, int argc, char **argv)
+static cli_status_t cmd_log(cli_s *cli, int argc, char **argv)
 {
     if (argc == 2) {
         size_t i;
@@ -332,6 +343,10 @@ static cli_status_t cmd_config(cli_s *cli, int argc, char **argv)
         print_settings(cli);
         return CLI_OK;
     }
+    if (cli_get_level(cli) < CLI_LEVEL_DIAG) {
+        cli_printf(cli, "locked: changes go through the setup page, or 'unlock'\r\n");
+        return CLI_OK;
+    }
     if (argc == 3 && strcmp(argv[1], "clear") == 0 && strcmp(argv[2], "all") == 0) {
         int32_t err = settings_clear_all();
         if (err == 0) {
@@ -400,23 +415,233 @@ static cli_status_t cmd_reset(cli_s *cli, int argc, char **argv)
     return CLI_OK;                      /* not reached */
 }
 
-const cli_cmd_s cli_cmds[] = {
-    /* Any order works ("?" sorts its output); kept alphabetical to read easily */
-    { "accel",     "accel [id|status|stop]",                  "one x/y/z sample, or chip info",    cmd_accel    },
-    { "bus",       "bus [fetch]",                             "next arrivals, or fetch new ones",  cmd_bus      },
-    { "config",    "config [set <key> <value> | clear <key|all>]", "show or change settings", cmd_config },
-    { "disp",      "disp <bus|clear|test|splash>",            "redraw the e-paper",                cmd_disp     },
-    { "heap",      "heap",                                    "heap free now and lowest",          cmd_heap     },
-    { "led",       "led <on|off|blink> [ms]",                 "user LED mode",                     cmd_led      },
-    { "log_level", "log_level [none|error|warn|info|debug]",  "show or set the log level",         cmd_loglevel },
-    { "reset",     "reset",                                   "software reset",                    cmd_reset    },
-    { "setup",     "setup",                                   "restart into Wi-Fi setup mode",     cmd_setup    },
-    { "shutdown",  "shutdown",                                "off until shaken, shows an off screen", cmd_shutdown },
-    { "sleep",     "sleep",                                   "deep sleep until motion",           cmd_sleep    },
-    { "tasks",     "tasks",                                   "task state, priority, stack free",  cmd_tasks    },
-    { "uptime",    "uptime",                                  "time since boot",                   cmd_uptime   },
-    { "version",   "version",                                 "git version, IDF version, build time", cmd_version },
-    { "wifi",      "wifi",                                    "link state, ip, rssi",              cmd_wifi     },
+/* --- Info, partitions, core dump, factory data --- */
+
+static const char *ota_state_name(esp_ota_img_states_t st)
+{
+    switch (st) {
+    case ESP_OTA_IMG_NEW:            return "new";
+    case ESP_OTA_IMG_PENDING_VERIFY: return "pending verify";
+    case ESP_OTA_IMG_VALID:          return "valid";
+    case ESP_OTA_IMG_INVALID:        return "invalid";
+    case ESP_OTA_IMG_ABORTED:        return "aborted";
+    default:                         return "undefined";
+    }
+}
+
+static cli_status_t cmd_info(cli_s *cli, int argc, char **argv)
+{
+    (void)argc;
+    (void)argv;
+    config_s c;
+    settings_get(&c);
+    const char *fb = factory_board();
+
+    cli_printf(cli, "%-10s %s\r\n", "firmware", esp_app_get_description()->version);
+    cli_printf(cli, "%-10s built for %s, unit is %s%s\r\n", "board", BOARD_ID,
+               (fb[0] != '\0') ? fb : "(not provisioned)",
+               (fb[0] != '\0' && strcmp(fb, BOARD_ID) != 0) ? "  MISMATCH" : "");
+    cli_printf(cli, "%-10s %s\r\n", "serial", c.serial);
+
+    const esp_partition_t *run = esp_ota_get_running_partition();
+    esp_ota_img_states_t st = ESP_OTA_IMG_UNDEFINED;
+    if (run != NULL) {
+        (void)esp_ota_get_state_partition(run, &st);
+        cli_printf(cli, "%-10s %s at 0x%06lx, %s\r\n", "running", run->label,
+                   (unsigned long)run->address, ota_state_name(st));
+    }
+    cli_printf(cli, "%-10s secure boot %s, flash encryption %s\r\n", "security",
+               esp_secure_boot_enabled() ? "on" : "off",
+               esp_efuse_is_flash_encryption_enabled() ? "on" : "off");
+    cli_printf(cli, "%-10s %s\r\n", "cli", cli_level_name(cli_get_level(cli)));
+    return CLI_OK;
+}
+
+static const char *part_type(const esp_partition_t *p)
+{
+    if (p->type == ESP_PARTITION_TYPE_APP) {
+        return "app";
+    }
+    switch (p->subtype) {
+    case ESP_PARTITION_SUBTYPE_DATA_NVS:      return "nvs";
+    case ESP_PARTITION_SUBTYPE_DATA_OTA:      return "ota";
+    case ESP_PARTITION_SUBTYPE_DATA_COREDUMP: return "coredump";
+    default:                                  return "data";
+    }
+}
+
+static cli_status_t cmd_part(cli_s *cli, int argc, char **argv)
+{
+    (void)argc;
+    (void)argv;
+    const esp_partition_t *run = esp_ota_get_running_partition();
+
+    cli_printf(cli, "%-10s %-9s %-9s %-9s\r\n", "name", "type", "offset", "size");
+    esp_partition_iterator_t it = esp_partition_find(ESP_PARTITION_TYPE_ANY,
+                                                     ESP_PARTITION_SUBTYPE_ANY, NULL);
+    for (; it != NULL; it = esp_partition_next(it)) {
+        const esp_partition_t *p = esp_partition_get(it);
+        cli_printf(cli, "%-10s %-9s 0x%06lx  %4lu KB%s%s\r\n", p->label, part_type(p),
+                   (unsigned long)p->address, (unsigned long)(p->size / 1024U),
+                   p->readonly ? "  read-only" : "", (p == run) ? "  running" : "");
+    }
+    esp_partition_iterator_release(it);
+    return CLI_OK;
+}
+
+/* "flash coredump" summarizes the last crash; "flash coredump erase"
+ * clears it. The full dump decodes on the host: scripts/coredump.sh. */
+static cli_status_t cmd_coredump(cli_s *cli, int argc, char **argv)
+{
+    bool erase = (argc == 2 && strcmp(argv[1], "erase") == 0);
+    if (argc > 2 || (argc == 2 && !erase)) {
+        return CLI_ERR_ARGS;
+    }
+#if CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH
+    if (erase) {
+        esp_err_t err = esp_core_dump_image_erase();
+        cli_printf(cli, "%s\r\n", (err == ESP_OK) ? "erased" : esp_err_to_name(err));
+        return CLI_OK;
+    }
+    if (esp_core_dump_image_check() != ESP_OK) {
+        cli_printf(cli, "no core dump\r\n");
+        return CLI_OK;
+    }
+    static esp_core_dump_summary_t sum;     /* static: big, keep it off the stack */
+    if (esp_core_dump_get_summary(&sum) != ESP_OK) {
+        cli_printf(cli, "core dump present, but no summary (decode it on the host)\r\n");
+        return CLI_OK;
+    }
+    cli_printf(cli, "task %s, pc 0x%08lx\r\n", sum.exc_task, (unsigned long)sum.exc_pc);
+    cli_printf(cli, "app elf sha256 %.16s...\r\n", (const char *)sum.app_elf_sha256);
+    cli_printf(cli, "decode: scripts/coredump.sh, then 'flash coredump erase'\r\n");
+#else
+    (void)erase;
+    cli_printf(cli, "core dumps are off in this build\r\n");
+#endif
+    return CLI_OK;
+}
+
+/* Secrets print as set/not set, never the value */
+static cli_status_t cmd_fctry(cli_s *cli, int argc, char **argv)
+{
+    (void)argc;
+    (void)argv;
+    if (!factory_present()) {
+        cli_printf(cli, "not provisioned (scripts/provision.sh)\r\n");
+        return CLI_OK;
+    }
+    const char *b = factory_board();
+    cli_printf(cli, "%-10s %s\r\n", "board", (b[0] != '\0') ? b : "(not set)");
+    cli_printf(cli, "%-10s %s\r\n", "api_key", (factory_api_key()[0] != '\0') ? "set" : "(not set)");
+    cli_printf(cli, "%-10s %s\r\n", "setup_pw", (factory_setup_pw()[0] != '\0') ? "set" : "(not set)");
+    cli_printf(cli, "%-10s %s\r\n", "cli_pw", (factory_cli_pw()[0] != '\0') ? "set" : "(not set)");
+    return CLI_OK;
+}
+
+/* --- Access --- */
+
+/* Compare without an early exit, so timing doesn't leak how much matched */
+static bool same_secret(const char *a, const char *b)
+{
+    size_t la = strlen(a);
+    size_t lb = strlen(b);
+    unsigned diff = (unsigned)(la ^ lb);
+    for (size_t i = 0; i < la && i < lb; i++) {
+        diff |= (unsigned)(a[i] ^ b[i]);
+    }
+    return diff == 0;
+}
+
+/* "unlock <password>" opens diag with the unit's factory cli_pw. Dev
+ * builds also take a bare "unlock" back to dev. */
+static cli_status_t cmd_unlock(cli_s *cli, int argc, char **argv)
+{
+#if !CONFIG_MUNINK_RELEASE
+    if (argc == 1) {
+        cli_set_level(cli, CLI_LEVEL_DEV);
+        cli_printf(cli, "dev\r\n");
+        return CLI_OK;
+    }
+#endif
+    if (argc != 2) {
+        return CLI_ERR_ARGS;
+    }
+    const char *pw = factory_cli_pw();
+    if (pw[0] == '\0' || !same_secret(argv[1], pw)) {
+        vTaskDelay(pdMS_TO_TICKS(1000));    /* slow down guessing */
+        cli_printf(cli, "no\r\n");
+        return CLI_OK;
+    }
+    if (cli_get_level(cli) < CLI_LEVEL_DIAG) {
+        cli_set_level(cli, CLI_LEVEL_DIAG);
+    }
+    cli_printf(cli, "%s\r\n", cli_level_name(cli_get_level(cli)));
+    return CLI_OK;
+}
+
+static cli_status_t cmd_lock(cli_s *cli, int argc, char **argv)
+{
+    (void)argc;
+    (void)argv;
+    cli_set_level(cli, CLI_LEVEL_USER);
+    cli_printf(cli, "locked\r\n");
+    return CLI_OK;
+}
+
+cli_level_t cli_cmds_start_level(void)
+{
+#if CONFIG_MUNINK_RELEASE
+    return CLI_LEVEL_USER;
+#else
+    /* A dev build on a unit with secure boot on still starts locked */
+    return esp_secure_boot_enabled() ? CLI_LEVEL_USER : CLI_LEVEL_DEV;
+#endif
+}
+
+/* --- Tables --- */
+
+#define U CLI_LEVEL_USER
+#define D CLI_LEVEL_DIAG
+#define V CLI_LEVEL_DEV
+
+/* Any order works ("?" sorts its output); kept alphabetical to read easily */
+static const cli_cmd_s sys_rows[] = {
+    CLI_CMD("heap",    "sys heap",                            "heap free now and lowest",         cmd_heap,    D),
+    CLI_CMD("info",    "sys info",                            "firmware, board, slot, security",  cmd_info,    U),
+    CLI_CMD("log",     "sys log [none|error|warn|info|debug]", "show or set the log level",        cmd_log,     D),
+    CLI_CMD("reset",   "sys reset",                           "software reset",                   cmd_reset,   U),
+    CLI_CMD("tasks",   "sys tasks",                           "task state, priority, stack free", cmd_tasks,   D),
+    CLI_CMD("uptime",  "sys uptime",                          "time since boot",                  cmd_uptime,  U),
+    CLI_CMD("version", "sys version",                         "git version, IDF version, build time", cmd_version, U),
+};
+static const cli_table_s sys_table = CLI_TABLE(sys_rows);
+
+static const cli_cmd_s flash_rows[] = {
+    CLI_CMD("coredump", "flash coredump [erase]", "last crash summary, or clear it", cmd_coredump, D),
+    CLI_CMD("fctry",    "flash fctry",            "factory data (secrets as set/not set)", cmd_fctry, D),
+    CLI_CMD("part",     "flash part",             "partition table",                 cmd_part,     D),
+};
+static const cli_table_s flash_table = CLI_TABLE(flash_rows);
+
+static const cli_cmd_s root_rows[] = {
+    CLI_CMD("accel",    "accel [id|status|stop]",   "one x/y/z sample, or chip info",  cmd_accel,    D),
+    CLI_CMD("bus",      "bus [fetch]",              "next arrivals, or fetch new ones", cmd_bus,     U),
+    CLI_CMD("config",   "config [set <key> <value> | clear <key|all>]", "show or change settings", cmd_config, U),
+    CLI_CMD("disp",     "disp <bus|clear|test|splash>", "redraw the e-paper",          cmd_disp,     D),
+    CLI_GROUP("flash",  "partitions, core dump, factory data", &flash_table, NULL,     D),
+    CLI_CMD("led",      "led <on|off|blink> [ms]",  "user LED mode",                   cmd_led,      D),
+    CLI_CMD("lock",     "lock",                     "back to the user level",          cmd_lock,     D),
+    CLI_CMD("setup",    "setup",                    "restart into Wi-Fi setup mode",   cmd_setup,    U),
+    CLI_CMD("shutdown", "shutdown",                 "off until shaken, shows an off screen", cmd_shutdown, U),
+    CLI_CMD("sleep",    "sleep",                    "deep sleep until motion",         cmd_sleep,    D),
+    CLI_GROUP("sys",    "system info and control", &sys_table, NULL,                   U),
+    CLI_CMD("unlock",   "unlock <password>",        "open diagnostics",                cmd_unlock,   U),
+    CLI_CMD("wifi",     "wifi",                     "link state, ip, rssi",            cmd_wifi,     U),
 };
 
-const size_t cli_cmds_count = sizeof(cli_cmds) / sizeof(cli_cmds[0]);
+#undef U
+#undef D
+#undef V
+
+const cli_table_s cli_root = CLI_TABLE(root_rows);

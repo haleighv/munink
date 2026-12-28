@@ -13,14 +13,26 @@ Ordered by what's needed before a unit leaves the house.
 - [x] **Screen flashing.** Every screen change is now a partial refresh; the
       last frame survives deep sleep in RTC memory. Full refresh only on
       power-on, after a failed draw, on `clear`, and every 30 updates.
-- [ ] **OTA updates.** The only way to fix a unit at a friend's house. Two
-      app partitions with rollback; fits in the 4 MB flash.
-- [ ] **Flash logging and core dumps.** Log ring buffer in flash, core dump
-      partition, CLI commands to dump both, and host-side tools to decode them.
-- [ ] **Wi-Fi setup.** Access point on the device with a setup web page, so
+- [x] **Flash map.** Two 1.75 MB OTA slots with rollback, read-only factory
+      data, core dump and log partitions, room for secure boot
+      ([FLASH.md](FLASH.md)).
+- [x] **Factory data and board ID.** `scripts/provision.sh` writes the
+      board, API key and passwords once per unit; boot checks the board.
+- [x] **CLI tables and levels.** Commands grouped by module, user / diag /
+      dev levels, `unlock` with the factory password.
+- [ ] **OTA updates.** The download (`esp_https_ota`), where updates come
+      from, signed images, and refusing images for another board. Rollback
+      and confirm-on-first-fetch are in.
+- [ ] **Flash logging.** RTC ring plus the `log` partition, CLI to dump it.
+      Core dumps are on (`flash coredump`, `scripts/coredump.sh`).
+- [ ] **Crash counting and safe mode.** Fault counters in NVS; no Wi-Fi and
+      an error screen after 3 crashes in a row.
+- [ ] **Setup AP password.** WPA2 with the factory `setup_pw`, shown on the
+      setup screen.
+- [ ] **Release builds.** `CONFIG_MUNINK_RELEASE`, no `secrets.h`.
+- [x] **Wi-Fi setup.** Access point on the device with a setup web page, so
       no phone app is needed. Credentials in NVS.
-- [ ] **Stop configuration.** Same setup page. Stop code (and agency) in NVS,
-      replacing the compile-time `TRANSIT_STOP_CODE`.
+- [x] **Stop configuration.** Same setup page. Stop code in NVS.
 - [ ] **Power flow.** Shake, show arrivals for N seconds, then sleep with the
       splash on the panel.
 - [ ] **Arrival-scheduled mode.** Fetch, show clock times ("38: 8:14, 8:26")
@@ -45,8 +57,6 @@ Ordered by what's needed before a unit leaves the house.
 - [ ] **Battery reading and UI.** Read the D1 divider right after wake, before
       Wi-Fi starts. Battery level on screen, low-battery warning, and refuse to
       wake (sleep without the motion wake) below about 3.4 V.
-- [ ] **CLI password.** `lock` / `unlock` with a password, locked by default
-      on release builds.
 - [ ] **Wi-Fi testing.** Connect-time and RSSI stats, retry and backoff policy,
       range checks around the house.
 

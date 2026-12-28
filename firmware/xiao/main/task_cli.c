@@ -49,7 +49,7 @@ static void initialize(void)
     ESP_ERROR_CHECK(usb_serial_jtag_driver_install(&cfg));
     usb_serial_jtag_vfs_use_driver();
 
-    cli_init(&cli, cli_cmds, cli_cmds_count, cli_write, "> ");
+    cli_init(&cli, &cli_root, cli_cmds_start_level(), cli_write, "> ");
 }
 
 void task_cli(void *arg)
@@ -59,7 +59,7 @@ void task_cli(void *arg)
     initialize();
     task_sync();
 
-    LOG_I("ready, type '?' for help");
+    LOG_I("ready at level %s, type '?' for help", cli_level_name(cli_get_level(&cli)));
     cli_prompt(&cli);
 
     for (;;) {

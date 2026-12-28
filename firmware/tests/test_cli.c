@@ -50,12 +50,41 @@ static cli_status_t cmd_needs_arg(cli_s *cli, int argc, char **argv)
     return (argc == 2) ? CLI_OK : CLI_ERR_ARGS;
 }
 
-/* Deliberately not in alphabetical order */
-static const cli_cmd_s cmds[] = {
-    { "echo",  "echo [args...]", "record args",     cmd_echo },
-    { "need",  "need <x>",       "needs one arg",   cmd_needs_arg },
-    { "alpha", "alpha",          "same as echo",    cmd_echo },
+static int sub_calls;
+
+static cli_status_t cmd_sub(cli_s *cli, int argc, char **argv)
+{
+    (void)cli;
+    sub_calls++;
+    last_argc = argc;
+    for (int i = 0; i < argc; i++) {
+        strcpy(last_argv[i], argv[i]);
+    }
+    return CLI_OK;
+}
+
+/* "grp" has its own handler, "box" only lists its rows */
+static const cli_cmd_s grp_rows[] = {
+    CLI_CMD("go",     "grp go",     "a user sub-command", cmd_sub, CLI_LEVEL_USER),
+    CLI_CMD("secret", "grp secret", "a diag sub-command", cmd_sub, CLI_LEVEL_DIAG),
 };
+static const cli_table_s grp_table = CLI_TABLE(grp_rows);
+
+static const cli_cmd_s box_rows[] = {
+    CLI_CMD("one", "box one", "first", cmd_sub, CLI_LEVEL_USER),
+};
+static const cli_table_s box_table = CLI_TABLE(box_rows);
+
+/* Deliberately not in alphabetical order */
+static const cli_cmd_s rows[] = {
+    CLI_CMD("echo",  "echo [args...]", "record args",   cmd_echo,      CLI_LEVEL_USER),
+    CLI_CMD("need",  "need <x>",       "needs one arg", cmd_needs_arg, CLI_LEVEL_USER),
+    CLI_CMD("alpha", "alpha",          "same as echo",  cmd_echo,      CLI_LEVEL_USER),
+    CLI_CMD("dev",   "dev",            "dev only",      cmd_echo,      CLI_LEVEL_DEV),
+    CLI_GROUP("grp", "a group with a handler", &grp_table, cmd_echo,   CLI_LEVEL_USER),
+    CLI_GROUP("box", "a group without one",    &box_table, NULL,       CLI_LEVEL_USER),
+};
+static const cli_table_s root = CLI_TABLE(rows);
 
 static cli_s cli;
 
@@ -71,8 +100,9 @@ void setUp(void)
     out_len = 0;
     out_buf[0] = '\0';
     calls = 0;
+    sub_calls = 0;
     last_argc = 0;
-    cli_init(&cli, cmds, sizeof(cmds) / sizeof(cmds[0]), capture, "> ");
+    cli_init(&cli, &root, CLI_LEVEL_DEV, capture, "> ");
 }
 
 void tearDown(void) {}
@@ -259,6 +289,110 @@ static void test_long_line_truncated(void)
     TEST_ASSERT_EQUAL_size_t(CLI_LINE_MAX - 5, strlen(last_argv[1]));
 }
 
+/* --- Tables and levels --- */
+
+/* A sub-command runs, and gets argv starting at its own name */
+static void test_group_dispatches_sub(void)
+{
+    char line[] = "grp go x";
+
+    TEST_ASSERT_EQUAL_INT(CLI_OK, cli_execute(&cli, line));
+    TEST_ASSERT_EQUAL_INT(1, sub_calls);
+    TEST_ASSERT_EQUAL_INT(0, calls);
+    TEST_ASSERT_EQUAL_INT(2, last_argc);
+    TEST_ASSERT_EQUAL_STRING("go", last_argv[0]);
+    TEST_ASSERT_EQUAL_STRING("x", last_argv[1]);
+}
+
+/* No sub-command match: the group's own handler gets the whole line */
+static void test_group_handler_runs_without_sub(void)
+{
+    char line[] = "grp other";
+
+    TEST_ASSERT_EQUAL_INT(CLI_OK, cli_execute(&cli, line));
+    TEST_ASSERT_EQUAL_INT(1, calls);
+    TEST_ASSERT_EQUAL_INT(0, sub_calls);
+    TEST_ASSERT_EQUAL_STRING("grp", last_argv[0]);
+    TEST_ASSERT_EQUAL_STRING("other", last_argv[1]);
+}
+
+/* A group without a handler lists its rows */
+static void test_group_without_handler_lists(void)
+{
+    char line[] = "box";
+
+    TEST_ASSERT_EQUAL_INT(CLI_OK, cli_execute(&cli, line));
+    TEST_ASSERT_NOT_NULL(strstr(out_buf, "  one "));
+}
+
+static void test_group_unknown_sub(void)
+{
+    char line[] = "box nope";
+
+    TEST_ASSERT_EQUAL_INT(CLI_ERR_UNKNOWN, cli_execute(&cli, line));
+    TEST_ASSERT_NOT_NULL(strstr(out_buf, "unknown command: box nope"));
+}
+
+/* Rows above the level act as unknown, and "?" leaves them out */
+static void test_level_hides_rows(void)
+{
+    cli_set_level(&cli, CLI_LEVEL_USER);
+
+    char run[] = "dev";
+    TEST_ASSERT_EQUAL_INT(CLI_ERR_UNKNOWN, cli_execute(&cli, run));
+    TEST_ASSERT_EQUAL_INT(0, calls);
+
+    out_len = 0;
+    char help[] = "?";
+    TEST_ASSERT_EQUAL_INT(CLI_OK, cli_execute(&cli, help));
+    TEST_ASSERT_NULL(strstr(out_buf, "  dev "));
+    TEST_ASSERT_NOT_NULL(strstr(out_buf, "  echo "));
+}
+
+/* A hidden sub-command falls through to the group's handler instead */
+static void test_level_hides_sub_rows(void)
+{
+    cli_set_level(&cli, CLI_LEVEL_USER);
+    char line[] = "grp secret";
+
+    TEST_ASSERT_EQUAL_INT(CLI_OK, cli_execute(&cli, line));
+    TEST_ASSERT_EQUAL_INT(0, sub_calls);
+    TEST_ASSERT_EQUAL_INT(1, calls);
+
+    cli_set_level(&cli, CLI_LEVEL_DIAG);
+    char again[] = "grp secret";
+    TEST_ASSERT_EQUAL_INT(CLI_OK, cli_execute(&cli, again));
+    TEST_ASSERT_EQUAL_INT(1, sub_calls);
+}
+
+/* "?" marks groups; "? grp" lists the group's rows; "? grp go" shows usage */
+static void test_help_groups(void)
+{
+    char list[] = "?";
+    TEST_ASSERT_EQUAL_INT(CLI_OK, cli_execute(&cli, list));
+    TEST_ASSERT_NOT_NULL(strstr(out_buf, "  grp >"));
+
+    out_len = 0;
+    char grp[] = "? grp";
+    TEST_ASSERT_EQUAL_INT(CLI_OK, cli_execute(&cli, grp));
+    TEST_ASSERT_NOT_NULL(strstr(out_buf, "usage: grp <cmd>"));
+    TEST_ASSERT_NOT_NULL(strstr(out_buf, "  go "));
+
+    out_len = 0;
+    char sub[] = "? grp go";
+    TEST_ASSERT_EQUAL_INT(CLI_OK, cli_execute(&cli, sub));
+    TEST_ASSERT_NOT_NULL(strstr(out_buf, "usage: grp go"));
+}
+
+static void test_level_names(void)
+{
+    TEST_ASSERT_EQUAL_STRING("user", cli_level_name(CLI_LEVEL_USER));
+    TEST_ASSERT_EQUAL_STRING("diag", cli_level_name(CLI_LEVEL_DIAG));
+    TEST_ASSERT_EQUAL_STRING("dev", cli_level_name(CLI_LEVEL_DEV));
+    cli_set_level(&cli, CLI_LEVEL_COUNT);       /* out of range: ignored */
+    TEST_ASSERT_EQUAL_INT(CLI_LEVEL_DEV, cli_get_level(&cli));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -279,5 +413,13 @@ int main(void)
     RUN_TEST(test_history_down_restores_typing);
     RUN_TEST(test_history_skips_blank_and_repeat);
     RUN_TEST(test_long_line_truncated);
+    RUN_TEST(test_group_dispatches_sub);
+    RUN_TEST(test_group_handler_runs_without_sub);
+    RUN_TEST(test_group_without_handler_lists);
+    RUN_TEST(test_group_unknown_sub);
+    RUN_TEST(test_level_hides_rows);
+    RUN_TEST(test_level_hides_sub_rows);
+    RUN_TEST(test_help_groups);
+    RUN_TEST(test_level_names);
     return UNITY_END();
 }

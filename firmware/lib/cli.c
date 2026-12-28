@@ -26,15 +26,37 @@ static void out(cli_s *cli, const char *s)
     cli->write(s, strlen(s));
 }
 
-void cli_init(cli_s *cli, const cli_cmd_s *cmds, size_t num_cmds,
+void cli_init(cli_s *cli, const cli_table_s *root, cli_level_t level,
               cli_write_fn_t write, const char *prompt)
 {
     memset(cli, 0, sizeof(*cli));
-    cli->cmds = cmds;
-    cli->num_cmds = num_cmds;
+    cli->root = root;
+    cli->level = level;
     cli->write = write;
     cli->prompt = prompt;
     cli->hist_pos = -1;
+}
+
+cli_level_t cli_get_level(const cli_s *cli)
+{
+    return cli->level;
+}
+
+void cli_set_level(cli_s *cli, cli_level_t level)
+{
+    if (level < CLI_LEVEL_COUNT) {
+        cli->level = level;
+    }
+}
+
+const char *cli_level_name(cli_level_t level)
+{
+    static const char *const names[CLI_LEVEL_COUNT] = {
+        [CLI_LEVEL_USER] = "user",
+        [CLI_LEVEL_DIAG] = "diag",
+        [CLI_LEVEL_DEV]  = "dev",
+    };
+    return (level < CLI_LEVEL_COUNT) ? names[level] : "?";
 }
 
 void cli_prompt(cli_s *cli)
@@ -59,11 +81,16 @@ void cli_printf(cli_s *cli, const char *fmt, ...)
     }
 }
 
-static const cli_cmd_s *find_cmd(const cli_s *cli, const char *name)
+/* A row in table that the current level can see, or NULL */
+static const cli_cmd_s *find_cmd(const cli_s *cli, const cli_table_s *table, const char *name)
 {
-    for (size_t i = 0; i < cli->num_cmds; i++) {
-        if (strcmp(cli->cmds[i].name, name) == 0) {
-            return &cli->cmds[i];
+    if (table == NULL) {
+        return NULL;
+    }
+    for (size_t i = 0; i < table->count; i++) {
+        const cli_cmd_s *c = &table->cmds[i];
+        if (c->level <= cli->level && strcmp(c->name, name) == 0) {
+            return c;
         }
     }
     return NULL;
@@ -72,47 +99,106 @@ static const cli_cmd_s *find_cmd(const cli_s *cli, const char *name)
 #define HELP_NAME   "?"
 #define HELP_TEXT   "list commands, or '? <cmd>'"
 
-/* Built in, so every table gets it for free. Prints alphabetically
- * without sorting the table: each pass prints the smallest name that's
- * bigger than the last one printed. O(n^2), fine for a handful of commands. */
-static cli_status_t cmd_help(cli_s *cli, int argc, char **argv)
+/* Prints a table's visible rows alphabetically without sorting it: each
+ * pass prints the smallest name that's bigger than the last one printed.
+ * O(n^2), fine for tables of a few dozen rows. At the root "?" takes part
+ * in the ordering like any other command. Groups get a " >" mark. */
+static void list_table(cli_s *cli, const cli_table_s *table, bool with_help)
 {
-    if (argc >= 2) {
-        const cli_cmd_s *cmd = find_cmd(cli, argv[1]);
-        if (cmd == NULL) {
-            cli_printf(cli, "unknown command: %s\r\n", argv[1]);
-            return CLI_ERR_UNKNOWN;
-        }
-        cli_printf(cli, "usage: %s\r\n  %s\r\n", cmd->usage, cmd->help);
-        return CLI_OK;
-    }
-
     const char *prev = NULL;
 
-    for (size_t pass = 0; pass <= cli->num_cmds; pass++) {
+    for (;;) {
+        const cli_cmd_s *pick = NULL;
         const char *name = NULL;
-        const char *help = NULL;
 
-        /* "?" takes part in the ordering like any other command */
-        if (prev == NULL || strcmp(HELP_NAME, prev) > 0) {
+        if (with_help && (prev == NULL || strcmp(HELP_NAME, prev) > 0)) {
             name = HELP_NAME;
-            help = HELP_TEXT;
         }
-        for (size_t i = 0; i < cli->num_cmds; i++) {
-            const char *n = cli->cmds[i].name;
-            if ((prev == NULL || strcmp(n, prev) > 0) &&
-                (name == NULL || strcmp(n, name) < 0)) {
-                name = n;
-                help = cli->cmds[i].help;
+        for (size_t i = 0; i < table->count; i++) {
+            const cli_cmd_s *c = &table->cmds[i];
+            if (c->level > cli->level) {
+                continue;
+            }
+            if ((prev == NULL || strcmp(c->name, prev) > 0) &&
+                (name == NULL || strcmp(c->name, name) < 0)) {
+                name = c->name;
+                pick = c;
             }
         }
         if (name == NULL) {
             break;
         }
-        cli_printf(cli, "  %-10s %s\r\n", name, help);
+        if (pick == NULL) {
+            cli_printf(cli, "  %-12s %s\r\n", HELP_NAME, HELP_TEXT);
+        } else {
+            char label[24];
+            snprintf(label, sizeof(label), "%s%s", pick->name, (pick->sub != NULL) ? " >" : "");
+            cli_printf(cli, "  %-12s %s\r\n", label, pick->help);
+        }
         prev = name;
     }
+}
+
+/* "?" lists the root. "? a b" walks the tables: a group lists its rows, a
+ * command prints its usage. */
+static cli_status_t cmd_help(cli_s *cli, int argc, char **argv)
+{
+    if (argc < 2) {
+        list_table(cli, cli->root, true);
+        return CLI_OK;
+    }
+
+    const cli_table_s *table = cli->root;
+    const cli_cmd_s *cmd = NULL;
+    for (int i = 1; i < argc; i++) {
+        cmd = find_cmd(cli, table, argv[i]);
+        if (cmd == NULL) {
+            cli_printf(cli, "unknown command: %s\r\n", argv[i]);
+            return CLI_ERR_UNKNOWN;
+        }
+        table = cmd->sub;
+        if (table == NULL && i + 1 < argc) {
+            cli_printf(cli, "%s has no sub-commands\r\n", cmd->name);
+            return CLI_ERR_UNKNOWN;
+        }
+    }
+
+    cli_printf(cli, "usage: %s\r\n  %s\r\n", cmd->usage, cmd->help);
+    if (cmd->sub != NULL) {
+        list_table(cli, cmd->sub, false);
+    }
     return CLI_OK;
+}
+
+/* Find the deepest row that argv names and run it. argv[0] is in table. */
+static cli_status_t dispatch(cli_s *cli, const cli_table_s *table, int argc, char **argv)
+{
+    const cli_cmd_s *cmd = find_cmd(cli, table, argv[0]);
+    if (cmd == NULL) {
+        cli_printf(cli, "unknown command: %s (try '?')\r\n", argv[0]);
+        return CLI_ERR_UNKNOWN;
+    }
+
+    /* A sub-command match goes deeper; otherwise this row handles it */
+    if (cmd->sub != NULL && argc >= 2 && find_cmd(cli, cmd->sub, argv[1]) != NULL) {
+        return dispatch(cli, cmd->sub, argc - 1, argv + 1);
+    }
+
+    if (cmd->fn == NULL) {
+        /* A group with no handler of its own: say what's in it */
+        if (argc >= 2) {
+            cli_printf(cli, "unknown command: %s %s\r\n", cmd->name, argv[1]);
+        }
+        cli_printf(cli, "usage: %s\r\n", cmd->usage);
+        list_table(cli, cmd->sub, false);
+        return (argc >= 2) ? CLI_ERR_UNKNOWN : CLI_OK;
+    }
+
+    cli_status_t rc = cmd->fn(cli, argc, argv);
+    if (rc == CLI_ERR_ARGS) {
+        cli_printf(cli, "usage: %s\r\n", cmd->usage);
+    }
+    return rc;
 }
 
 cli_status_t cli_execute(cli_s *cli, char *line)
@@ -146,18 +232,7 @@ cli_status_t cli_execute(cli_s *cli, char *line)
     if (strcmp(argv[0], HELP_NAME) == 0) {
         return cmd_help(cli, argc, argv);
     }
-
-    const cli_cmd_s *cmd = find_cmd(cli, argv[0]);
-    if (cmd == NULL) {
-        cli_printf(cli, "unknown command: %s (try '?')\r\n", argv[0]);
-        return CLI_ERR_UNKNOWN;
-    }
-
-    cli_status_t rc = cmd->fn(cli, argc, argv);
-    if (rc == CLI_ERR_ARGS) {
-        cli_printf(cli, "usage: %s\r\n", cmd->usage);
-    }
-    return rc;
+    return dispatch(cli, cli->root, argc, argv);
 }
 
 /* --- History --- */

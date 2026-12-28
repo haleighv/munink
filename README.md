@@ -108,23 +108,40 @@ Monitor: `Ctrl+]` quits, `Ctrl+T Ctrl+R` resets the board.
 
 ## CLI
 
-Type `?` in the monitor for the list.
+Type `?` in the monitor for the list, `? <cmd>` for one command or group.
+Commands are grouped by module (`sys`, `flash`), and each has a level:
+release units start at **user**, `unlock <password>` opens **diag**, and
+dev builds run at **dev** (everything). Details: [docs/FLASH.md](docs/FLASH.md#cli-levels).
 
-| Command | Does |
-| --- | --- |
-| `bus [fetch]` | last arrivals, or fetch new ones |
-| `disp <bus\|clear\|test\|splash>` | redraw the e-paper |
-| `accel [id\|status\|stop]` | one x/y/z sample in mg, or chip info |
-| `sleep` | deep sleep until a tap |
-| `shutdown` | "Off" screen, deep sleep until a hard shake |
-| `version` | git version, IDF version, build time |
-| `uptime` | time since boot |
-| `tasks` | task state, priority, free stack |
-| `heap` | free heap now and lowest ever |
-| `led <on\|off\|blink> [ms]` | user LED mode |
-| `wifi` | link state, IP, channel, RSSI |
-| `log_level [level]` | show or set the log level |
-| `reset` | software reset |
+| Command | Level | Does |
+| --- | --- | --- |
+| `bus [fetch]` | user | last arrivals, or fetch new ones |
+| `wifi` | user | link state, IP, channel, RSSI |
+| `config [set <key> <value> \| clear <key\|all>]` | user (set/clear: diag) | show or change settings |
+| `setup` | user | restart into Wi-Fi setup mode |
+| `shutdown` | user | "Off" screen, deep sleep until a hard shake |
+| `sys info` | user | firmware, board ID, serial, running slot, security state |
+| `sys version` / `sys uptime` / `sys reset` | user | version and build time, time since boot, software reset |
+| `sys tasks` / `sys heap` | diag | task state and free stack, heap free now and lowest |
+| `sys log [level]` | diag | show or set the log level |
+| `flash part` | diag | partition table |
+| `flash coredump [erase]` | diag | last crash summary, or clear it |
+| `flash fctry` | diag | factory data, secrets as set/not set |
+| `disp <bus\|clear\|test\|splash>` | diag | redraw the e-paper |
+| `accel [id\|status\|stop]` | diag | one x/y/z sample in mg, or chip info |
+| `led <on\|off\|blink> [ms]` | diag | user LED mode |
+| `sleep` | diag | deep sleep until a tap |
+| `unlock <password>` / `lock` | user / diag | open diagnostics, or lock again |
+
+## Flash, provisioning and crashes
+
+Partition layout, factory data, OTA and the security plan:
+[docs/FLASH.md](docs/FLASH.md).
+
+- `scripts/provision.sh <proto|revA> --api-key <token>` writes a unit's
+  factory data once over USB.
+- `scripts/flash.sh --erase` the first time after a layout change.
+- `scripts/coredump.sh [port] [elf]` decodes the last crash.
 
 ## 511 API notes
 

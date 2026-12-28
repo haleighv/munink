@@ -1,8 +1,8 @@
 /*
  * cli_cmds.h
  *
- * Board command table for the CLI (version, uptime, tasks, heap, led,
- * wifi, log_level, reset). The parser itself is portable, in lib/cli.c.
+ * Board command tables for the CLI, grouped by module ("sys", "flash")
+ * with a level on every row. The parser itself is portable, in lib/cli.c.
  *
  * Author: Haleigh (haleighv)
  * Copyright (c) 2026 haleighv
@@ -18,8 +18,12 @@
 extern "C" {
 #endif
 
-extern const cli_cmd_s cli_cmds[];
-extern const size_t    cli_cmds_count;
+/* The root table ("?" lists it) */
+extern const cli_table_s cli_root;
+
+/* Level the console starts at: dev on dev builds, user on release builds
+ * (CONFIG_MUNINK_RELEASE) or once secure boot is on */
+cli_level_t cli_cmds_start_level(void);
 
 #ifdef __cplusplus
 }

@@ -11,8 +11,16 @@
  * - Editing: backspace/delete, Ctrl-C clears the line. Up/down arrows step
  *   through the last CLI_HISTORY_DEPTH lines. Other escape sequences are
  *   ignored. No quoting: args split on spaces/tabs.
- * - "?" is built in and lists commands alphabetically. "? <cmd>" shows
- *   that command's usage.
+ * - Commands live in tables. A row can carry a sub-table, so commands
+ *   group by module ("flash coredump erase"), like a Zephyr shell. A group
+ *   row may also have its own handler, which runs when no sub-command
+ *   matches ("bus" shows, "bus fetch" fetches).
+ * - Every row has a level. The CLI runs at one level at a time and only
+ *   sees rows at or below it; the rest behave as unknown commands, so a
+ *   locked console doesn't reveal what's hidden.
+ * - "?" is built in and lists what's visible, alphabetically, with groups
+ *   marked " >". "? <cmd> [sub...]" shows a command's usage or a group's
+ *   sub-commands.
  * - Not thread-safe. One cli_s per input stream, used from one task.
  *
  * Author: Haleigh (haleighv)
@@ -44,22 +52,49 @@ typedef enum {
     CLI_EMPTY       = -4        /* blank line, nothing run */
 } cli_status_t;
 
+/* Who can run a row. The CLI starts at one of these (cli_init) and
+ * cli_set_level() moves it, for example after "unlock". */
+typedef enum {
+    CLI_LEVEL_USER = 0,         /* a locked device: status and setup only */
+    CLI_LEVEL_DIAG,             /* diagnostics: logs, core dumps, sensors */
+    CLI_LEVEL_DEV,              /* everything, on dev builds */
+    CLI_LEVEL_COUNT
+} cli_level_t;
+
 typedef struct cli cli_s;
+typedef struct cli_table cli_table_s;
 
 typedef cli_status_t (*cli_cmd_fn_t)(cli_s *cli, int argc, char **argv);
 typedef void (*cli_write_fn_t)(const char *s, size_t len);
 
+/* One row. A handler gets argv starting at its own name, so in
+ * "flash coredump erase" the coredump handler sees argv[0] "coredump". */
 typedef struct {
-    const char   *name;         /* what you type */
-    const char   *usage;        /* e.g. "led <1-3> <on|off|toggle>" */
-    const char   *help;         /* one line for "?" */
-    cli_cmd_fn_t  fn;
+    const char        *name;    /* what you type */
+    const char        *usage;   /* full path, e.g. "flash coredump [erase]" */
+    const char        *help;    /* one line for "?" */
+    cli_cmd_fn_t       fn;      /* NULL for a group that only lists its rows */
+    const cli_table_s *sub;     /* NULL for a plain command */
+    cli_level_t        level;   /* lowest level that sees this row */
 } cli_cmd_s;
+
+struct cli_table {
+    const cli_cmd_s *cmds;
+    size_t           count;
+};
+
+/* Rows, aligned like a table:
+ *   CLI_CMD("reset", "sys reset", "software reset", cmd_reset, CLI_LEVEL_USER),
+ *   CLI_GROUP("sys", "system info and control", &sys_table, NULL, CLI_LEVEL_USER),
+ * and a table from an array of rows: CLI_TABLE(sys_cmds). */
+#define CLI_CMD(name, usage, help, fn, level)   { (name), (usage), (help), (fn), NULL, (level) }
+#define CLI_GROUP(name, help, sub, fn, level)   { name, name " <cmd>", (help), (fn), (sub), (level) }
+#define CLI_TABLE(rows)                         { (rows), sizeof(rows) / sizeof((rows)[0]) }
 
 /* State, set up by cli_init(). Fields are private. */
 struct cli {
-    const cli_cmd_s *cmds;
-    size_t           num_cmds;
+    const cli_table_s *root;
+    cli_level_t      level;
     cli_write_fn_t   write;
     const char      *prompt;
     char             line[CLI_LINE_MAX + 1];
@@ -75,9 +110,17 @@ struct cli {
     char             saved[CLI_LINE_MAX + 1];
 };
 
-/* cmds must stay valid (static). prompt may be NULL for none. */
-void cli_init(cli_s *cli, const cli_cmd_s *cmds, size_t num_cmds,
+/* root (and every table under it) must stay valid (static). prompt may
+ * be NULL for none. */
+void cli_init(cli_s *cli, const cli_table_s *root, cli_level_t level,
               cli_write_fn_t write, const char *prompt);
+
+/* Current level, and change it */
+cli_level_t cli_get_level(const cli_s *cli);
+void        cli_set_level(cli_s *cli, cli_level_t level);
+
+/* "user", "diag", "dev" */
+const char *cli_level_name(cli_level_t level);
 
 /* Feed one received byte. Echoes, edits, and runs the line on Enter. */
 void cli_input(cli_s *cli, char c);

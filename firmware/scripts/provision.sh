@@ -71,6 +71,7 @@ trap 'rm -rf "$work"' EXIT
     echo "cli_pw,data,string,$cli_pw"
 } > "$work/fctry.csv"
 
+echo "building the factory image for board $board..."
 python -m esp_idf_nvs_partition_gen generate "$work/fctry.csv" "$work/fctry.bin" "$FCTRY_SIZE" >/dev/null
 
 if (( dry_run )); then
@@ -82,7 +83,17 @@ fi
 port_args=()
 [[ -z "$port" ]] || port_args=(--port "$port")
 
-mac="$(python -m esptool ${port_args[@]+"${port_args[@]}"} read-mac 2>/dev/null | awk '/^MAC:/ {print $2; exit}')"
+echo "reading the unit's MAC..."
+if ! esp_out="$(python -m esptool ${port_args[@]+"${port_args[@]}"} read-mac 2>&1)"; then
+    echo "$esp_out" >&2
+    echo "couldn't reach the unit. Close the serial monitor (it holds the port)," >&2
+    echo "check the USB cable, or pass --port /dev/cu.usbmodem..." >&2
+    exit 1
+fi
+# The C6 prints its 8-byte 802.15.4 address as "MAC:"; the Wi-Fi MAC (what
+# the router and "config" show) is "BASE MAC:". Older chips only print "MAC:".
+mac="$(echo "$esp_out" | awk '/^BASE MAC:/ {print $3; exit}')"
+[[ -n "$mac" ]] || mac="$(echo "$esp_out" | awk '/^MAC:/ {print $2; exit}')"
 echo "unit ${mac:-unknown MAC}, board $board"
 
 # fctry is flagged read-only for the app, so the host tool needs the override

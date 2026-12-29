@@ -53,7 +53,7 @@ ESP-IDF doesn't know about the RF switch; `task_wifi.c` sets it up.
 ## Layout
 
 ```
-docs/                   roadmap
+docs/                   roadmap, setup guide, flash map, worklog
 hardware/cad/           enclosure (CadQuery source, STEP files, renders)
 firmware/
 ├── CMakeLists.txt      host build: lib/ + unit tests
@@ -62,8 +62,11 @@ firmware/
 │   └── drivers/        adxl362, ssd1680: talk only through hal/
 ├── port/esp32/         ESP-IDF implementations of the hal interfaces
 ├── tests/              host unit tests (Unity), fake parts behind hal/
-├── scripts/            build, flash, monitor, test
+├── scripts/            build, flash, monitor, test, provision, coredump
+├── factory/            per-unit factory secrets from provision.sh (gitignored)
+├── elf/                one ELF per built version, for core dumps (gitignored)
 └── xiao/               ESP-IDF project for the board
+    ├── partitions.csv  flash map (docs/FLASH.md)
     └── main/           board.c (device instances), tasks, CLI, app_main
 
 Drivers follow one pattern: the caller owns the instance, `x_init(dev,
@@ -89,7 +92,18 @@ Secrets live in `firmware/xiao/main/secrets.h` (not checked in):
 cp firmware/xiao/main/secrets.h.example firmware/xiao/main/secrets.h
 ```
 
-Fill in Wi-Fi credentials and a 511 token (free, from https://511.org/open-data).
+Fill in Wi-Fi credentials, a 511 token (free, from https://511.org/open-data)
+and your stop code (`STOP_CODE`). After `flash.sh --erase` they refill the
+settings, so a dev unit skips the setup page.
+
+Each unit also gets factory data once (board ID, API key, passwords):
+
+```
+cd firmware
+./scripts/provision.sh proto --api-key "$(grep TRANSIT_API_KEY xiao/main/secrets.h | cut -d'"' -f2)"
+```
+
+Close the serial monitor first; it holds the USB port.
 
 ## Build and flash
 
@@ -202,5 +216,8 @@ ISIZE sizes the output buffer. `tinfl_decompress_mem_to_mem()` keeps an ~11 KB d
 - [x] ADXL362 driver, tap-to-wake deep sleep
 - [x] `shutdown` with shake to turn on
 - [x] Enclosure, protoboard build
+- [x] Flash map: OTA slots with rollback, read-only factory data, core dump
+- [x] Board ID and per-unit provisioning
+- [x] CLI tables with user / diag / dev levels
 - [ ] Sleep current measurement
 - [ ] Everything in [docs/ROADMAP.md](docs/ROADMAP.md)

@@ -188,9 +188,20 @@ returns there.
 ## Moving a unit to this layout
 
 The old layout (single 1.5 MB app at 0x10000, `nvs` at 0x9000) is
-incompatible. Once per unit:
+incompatible. Once per unit, from `firmware/`:
 
-1. `rm firmware/xiao/sdkconfig` so the new `sdkconfig.defaults` apply.
-2. `./scripts/flash.sh --erase` (wipes settings).
-3. `./scripts/provision.sh proto --api-key <token>` (or `revA`).
-4. Run setup again, or let `secrets.h` fill in a dev unit.
+1. `rm xiao/sdkconfig` so the new `sdkconfig.defaults` apply.
+2. `./scripts/flash.sh --erase`. This wipes settings: put `STOP_CODE` (and
+   Wi-Fi, API key) in `secrets.h` first, or the unit boots into setup mode.
+3. Quit the monitor (`Ctrl+]`), then
+   `./scripts/provision.sh proto --api-key <token>` (or `revA`).
+4. Reset in the monitor and check: the boot log says
+   `fctry: board proto, api key set`, and `sys info`, `flash part` and
+   `flash fctry` look right.
+
+Notes from moving the prototype (2026-12-28):
+
+- The USB console drops and reconnects on every reset, so the monitor
+  misses the first boot lines. `sys info` shows the same facts.
+- esptool prints the C6's 8-byte 802.15.4 address as `MAC:`. The Wi-Fi MAC
+  is `BASE MAC:`, which is what `provision.sh` records.

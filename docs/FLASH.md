@@ -121,17 +121,91 @@ image built for a different board.
 
 ## Core dump
 
-- On a panic or watchdog, the panic handler writes an ELF core dump to
-  `coredump`: registers, every task's stack, backtraces. Then it reboots.
-- `flash coredump` on the CLI prints the crashed task and PC.
-  `flash coredump erase` clears it.
-- `scripts/coredump.sh [port] [elf]` reads and decodes the full dump on
-  the host. Decoding needs the exact ELF of the firmware that crashed:
-  `scripts/build_xiao.sh` keeps one per version in `firmware/elf/`
-  (gitignored).
-- Planned: count each crash in `sys` and enter a safe mode (no Wi-Fi, an
-  error screen) after 3 in a row without a good fetch, so a crash loop
-  can't drain the battery.
+### What gets saved
+
+- On a panic (bad pointer, illegal instruction, failed assert, `abort()`,
+  stack overflow) or a watchdog, the panic handler writes an ELF core
+  dump to `coredump`, then reboots. It holds every task's registers and
+  stack, and the first 16 hex digits of the firmware ELF's SHA-256.
+- Watchdogs: the interrupt watchdog (interrupts off for 300 ms) and the
+  task watchdog (the idle task starved for 5 s, `CONFIG_ESP_TASK_WDT_PANIC`)
+  both panic, so a hang leaves a dump instead of a frozen unit.
+- One dump at a time. A new crash replaces the old one.
+- Global variables aren't in the dump (`CONFIG_ESP_COREDUMP_CAPTURE_DRAM`
+  is off: it wouldn't fit in 128 KB). Stack variables are.
+- The boot after a crash logs `last reset: panic, core dump saved`.
+  `sys info` shows the last reset reason any time.
+
+### On the unit
+
+`flash coredump` (diag) prints what the chip can work out on its own:
+
+```
+reason   Load access fault
+task     cli
+pc       0x4201775a
+ra       0x42017790
+sp       0x4087e2a0
+mcause   0x00000005 (load access fault)
+mtval    0x00000000
+app      6c2f2a2b1d3efdd4 (this build)
+dump     0x3a0000, 9876 bytes
+stack    0x42017790 0x4200d1c4 0x4200b0e2 ...
+decode: scripts/coredump.sh, or scripts/addr2line.sh <addresses>
+```
+
+- `mtval` is the bad address for an access fault (0 above: a NULL
+  pointer) or the bad instruction for an illegal instruction.
+- `stack` lists words on the crashed task's stack that point into code.
+  Most are return addresses, so it's a rough backtrace, but some are stale
+  values. The decode on the host is exact.
+- `flash coredump erase` clears it.
+
+### On the host
+
+Close the monitor first (it holds the port).
+
+| Command | Does |
+|---|---|
+| `scripts/coredump.sh` | Reads `coredump` off the unit, saves `firmware/crash/<date>-<time>.bin` and a `.txt` report, prints the report: crashed task, registers, a backtrace of every task |
+| `scripts/coredump.sh show <file.bin>` | Decodes a saved dump again |
+| `scripts/coredump.sh gdb <file.bin>` | Opens a saved dump in gdb: `bt`, `info threads`, `thread N`, `frame N`, `info locals`, `p <var>` |
+| `scripts/coredump.sh erase` | Clears the dump on the unit |
+| `scripts/addr2line.sh` | Turns addresses into function, file and line. Paste the whole `flash coredump` output (`pbpaste \| scripts/addr2line.sh`), a backtrace from a log, or bare addresses |
+
+- **The ELF must match** the firmware that crashed, or the decode is
+  nonsense. `build_xiao.sh` and `flash.sh` copy every build's ELF to
+  `firmware/elf/munink-<version>-<sha8>.elf` (gitignored). Both scripts
+  hash the ELFs there and pick the one matching the dump (or the `app`
+  line), and refuse to guess if none does. `-e <elf>` overrides.
+- Units in the field run release builds, so keep `firmware/elf/` backed
+  up. Without the ELF, a dump from that build can't be decoded.
+- The monitor (`flash.sh`, `monitor.sh`) also decodes a panic backtrace
+  live, if it's connected when the crash happens.
+
+### Testing it
+
+Dev builds have `sys crash <type>`. The row isn't compiled into a release.
+
+| Type | What happens | Expect (reason wording is ESP-IDF's) |
+|---|---|---|
+| `abort` | `abort()` | abort() was called |
+| `assert` | a failed `assert()` | assert failed, with file and line |
+| `load` | reads address 0 | load access fault: mcause 5, mtval 0 |
+| `store` | writes address 0 | store access fault: mcause 7, mtval 0 |
+| `illegal` | an illegal instruction | illegal instruction: mcause 2 |
+| `stack` | endless recursion | stack protection fault |
+| `hang` | a busy loop | task watchdog, after 5 s |
+| `intwdt` | interrupts off, busy loop | interrupt watchdog, after 300 ms |
+
+For each: run it, let the unit reboot, check the boot log line,
+`flash coredump`, then `scripts/coredump.sh` and check the backtrace ends
+in `crash_now` (`crash.c`) called from `cmd_crash` (`cli_cmds.c`).
+
+### Planned
+
+- Count crashes and enter a safe mode (no Wi-Fi, an error screen) after 3
+  in a row without a good fetch, so a crash loop can't drain the battery.
 
 ## Flash log (planned)
 

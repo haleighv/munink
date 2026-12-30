@@ -2,6 +2,33 @@
 
 Newest first. What changed, what was learned, what's next.
 
+## 2026-12-29
+
+**Core dumps** ([FLASH.md](FLASH.md#core-dump))
+
+- `flash coredump` now shows the panic reason, task, PC, RA, SP, mcause
+  (decoded) and mtval, whether the dump is from this build, and the code
+  addresses on the crashed task's stack.
+- `sys crash <type>` (dev builds only): abort, assert, load, store,
+  illegal, stack, hang, intwdt.
+- A hang now panics: task watchdog panic on (5 s), so it leaves a dump.
+- Boot log warns after a crash; `sys info` shows the last reset reason.
+- `scripts/coredump.sh` rewritten: pulls the dump off the unit into
+  `firmware/crash/` (gitignored) with a text report, `show` and `gdb` for
+  saved dumps, `erase`. Picks the matching ELF by hash and refuses to
+  guess.
+- `scripts/addr2line.sh`: paste `flash coredump` output or a backtrace,
+  get function, file and line, with the ELF picked from the `app` hash.
+- `flash.sh` now keeps each build's ELF too (it didn't, only
+  `build_xiao.sh` did), named by hash so dirty builds don't overwrite each
+  other. The firmware records 16 hex digits of the ELF hash, up from 9.
+- Builds clean in dev and release; `sys crash` isn't in the release
+  image. Not yet run on the proto.
+
+**Next**
+
+- Run every `sys crash` type on the proto and check the decode.
+
 ## 2026-12-28
 
 **Repo hygiene**

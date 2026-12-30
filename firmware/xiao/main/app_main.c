@@ -11,6 +11,7 @@
  */
 #define LOG_TAG "main"
 #include "board.h"
+#include "crash.h"
 #include "factory.h"
 #include "log.h"
 #include "mode.h"
@@ -28,6 +29,7 @@ void app_main(void)
 {
     LOG_I("munink %s", esp_app_get_description()->version);
     power_log_wake();
+    crash_log_boot();                   /* warn if the last reset was a crash */
 
     /* NVS holds the Wi-Fi config and RF calibration */
     esp_err_t err = nvs_flash_init();

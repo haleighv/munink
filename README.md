@@ -62,9 +62,10 @@ firmware/
 │   └── drivers/        adxl362, ssd1680: talk only through hal/
 ├── port/esp32/         ESP-IDF implementations of the hal interfaces
 ├── tests/              host unit tests (Unity), fake parts behind hal/
-├── scripts/            build, flash, monitor, test, provision, coredump
+├── scripts/            build, flash, monitor, test, provision, coredump, addr2line
 ├── factory/            per-unit factory secrets from provision.sh (gitignored)
-├── elf/                one ELF per built version, for core dumps (gitignored)
+├── elf/                one ELF per build, for decoding crashes (gitignored)
+├── crash/              core dumps pulled from units (gitignored)
 └── xiao/               ESP-IDF project for the board
     ├── partitions.csv  flash map (docs/FLASH.md)
     └── main/           board.c (device instances), tasks, CLI, app_main
@@ -134,12 +135,13 @@ dev builds run at **dev** (everything). Details: [docs/FLASH.md](docs/FLASH.md#c
 | `config [set <key> <value> \| clear <key\|all>]` | user (set/clear: diag) | show or change settings |
 | `setup` | user | restart into Wi-Fi setup mode |
 | `shutdown` | user | "Off" screen, deep sleep until a hard shake |
-| `sys info` | user | firmware, board ID, serial, running slot, security state |
+| `sys info` | user | firmware, board ID, serial, last reset reason, running slot, security state |
 | `sys version` / `sys uptime` / `sys reset` | user | version and build time, time since boot, software reset |
 | `sys tasks` / `sys heap` | diag | task state and free stack, heap free now and lowest |
 | `sys log [level]` | diag | show or set the log level |
+| `sys crash <type>` | dev | crash on purpose to test core dumps (dev builds only) |
 | `flash part` | diag | partition table |
-| `flash coredump [erase]` | diag | last crash summary, or clear it |
+| `flash coredump [erase]` | diag | last crash: reason, task, registers, stack addresses; or clear it |
 | `flash fctry` | diag | factory data, secrets as set/not set |
 | `disp <bus\|clear\|test\|splash>` | diag | redraw the e-paper |
 | `accel [id\|status\|stop]` | diag | one x/y/z sample in mg, or chip info |
@@ -155,7 +157,11 @@ Partition layout, factory data, OTA and the security plan:
 - `scripts/provision.sh <proto|revA> --api-key <token>` writes a unit's
   factory data once over USB.
 - `scripts/flash.sh --erase` the first time after a layout change.
-- `scripts/coredump.sh [port] [elf]` decodes the last crash.
+- `scripts/coredump.sh` pulls the last crash off a unit, saves it in
+  `firmware/crash/` and decodes it (every task's backtrace). `show` and
+  `gdb` reopen a saved one. See [docs/FLASH.md](docs/FLASH.md#core-dump).
+- `scripts/addr2line.sh` turns pasted `flash coredump` output or any
+  backtrace into function, file and line.
 
 ## 511 API notes
 

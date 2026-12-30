@@ -16,6 +16,8 @@ firmware/xiao/main/secrets.h
 .cache/
 _to_delete/
 
-# Per-unit factory secrets (scripts/provision.sh) and archived ELFs
+# Per-unit factory secrets (scripts/provision.sh), archived ELFs, and core
+# dumps pulled from units (scripts/coredump.sh)
 firmware/factory/
 firmware/elf/
+firmware/crash/

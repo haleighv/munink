@@ -21,4 +21,6 @@ port="${1:-${ESPPORT:-}}"
 port_args=()
 [[ -z "$port" ]] || port_args=(-p "$port")
 
-idf.py ${port_args[@]+"${port_args[@]}"} build ${erase[@]+"${erase[@]}"} flash monitor
+idf.py build
+../scripts/keep_elf.sh                  # for decoding core dumps later
+idf.py ${port_args[@]+"${port_args[@]}"} ${erase[@]+"${erase[@]}"} flash monitor

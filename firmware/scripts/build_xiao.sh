@@ -17,8 +17,5 @@ if (( pct >= 90 )); then
     echo "WARNING: app is at ${pct}% of its OTA slot (docs/FLASH.md)" >&2
 fi
 
-# Keep the ELF of every version: decoding a core dump needs the exact ELF
-# of the firmware that crashed (scripts/coredump.sh)
-ver=$(git describe --always --dirty 2>/dev/null || echo unknown)
-mkdir -p ../elf
-cp build/munink.elf "../elf/munink-${ver}.elf"
+# Keep this build's ELF for decoding core dumps later
+../scripts/keep_elf.sh

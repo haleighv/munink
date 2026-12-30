@@ -15,6 +15,7 @@ idf_component_register(
          "board.c"
          "settings.c"
          "factory.c"
+         "crash.c"
          "mode.c"
          "task_setup.c"
          "power.c"

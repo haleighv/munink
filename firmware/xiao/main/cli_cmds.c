@@ -16,6 +16,7 @@
  */
 #include "cli_cmds.h"
 #include "board.h"
+#include "crash.h"
 #include "factory.h"
 #include "mode.h"
 #include "power.h"
@@ -25,6 +26,8 @@
 #include "task_transit.h"
 #include "task_wifi.h"
 
+#include <stdarg.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>    /* strcasecmp */
@@ -442,6 +445,7 @@ static cli_status_t cmd_info(cli_s *cli, int argc, char **argv)
                (fb[0] != '\0') ? fb : "(not provisioned)",
                (fb[0] != '\0' && strcmp(fb, BOARD_ID) != 0) ? "  MISMATCH" : "");
     cli_printf(cli, "%-10s %s\r\n", "serial", c.serial);
+    cli_printf(cli, "%-10s %s\r\n", "reset", crash_reset_reason());
 
     const esp_partition_t *run = esp_ota_get_running_partition();
     esp_ota_img_states_t st = ESP_OTA_IMG_UNDEFINED;
@@ -489,6 +493,17 @@ static cli_status_t cmd_part(cli_s *cli, int argc, char **argv)
     return CLI_OK;
 }
 
+/* crash_print_summary() prints through this, one formatted piece at a time */
+static void cli_print_adapter(void *ctx, const char *fmt, ...)
+{
+    char buf[CLI_PRINTF_MAX];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(buf, sizeof(buf), fmt, ap);
+    va_end(ap);
+    cli_printf((cli_s *)ctx, "%s", buf);
+}
+
 /* "flash coredump" summarizes the last crash; "flash coredump erase"
  * clears it. The full dump decodes on the host: scripts/coredump.sh. */
 static cli_status_t cmd_coredump(cli_s *cli, int argc, char **argv)
@@ -503,24 +518,38 @@ static cli_status_t cmd_coredump(cli_s *cli, int argc, char **argv)
         cli_printf(cli, "%s\r\n", (err == ESP_OK) ? "erased" : esp_err_to_name(err));
         return CLI_OK;
     }
-    if (esp_core_dump_image_check() != ESP_OK) {
-        cli_printf(cli, "no core dump\r\n");
-        return CLI_OK;
+    if (!crash_print_summary(cli_print_adapter, cli)) {
+        cli_printf(cli, "no core dump (last reset: %s)\r\n", crash_reset_reason());
     }
-    static esp_core_dump_summary_t sum;     /* static: big, keep it off the stack */
-    if (esp_core_dump_get_summary(&sum) != ESP_OK) {
-        cli_printf(cli, "core dump present, but no summary (decode it on the host)\r\n");
-        return CLI_OK;
-    }
-    cli_printf(cli, "task %s, pc 0x%08lx\r\n", sum.exc_task, (unsigned long)sum.exc_pc);
-    cli_printf(cli, "app elf sha256 %.16s...\r\n", (const char *)sum.app_elf_sha256);
-    cli_printf(cli, "decode: scripts/coredump.sh, then 'flash coredump erase'\r\n");
 #else
     (void)erase;
     cli_printf(cli, "core dumps are off in this build\r\n");
 #endif
     return CLI_OK;
 }
+
+#if !CONFIG_MUNINK_RELEASE
+/* "sys crash <type>": crash on purpose to test the core dump path.
+ * Dev builds only; the row isn't even compiled into a release. */
+static cli_status_t cmd_crash(cli_s *cli, int argc, char **argv)
+{
+    if (argc == 2) {
+        for (int t = 0; t < CRASH_COUNT; t++) {
+            if (strcmp(argv[1], crash_type_names[t]) == 0) {
+                cli_printf(cli, "crashing: %s\r\n", argv[1]);
+                vTaskDelay(pdMS_TO_TICKS(100));     /* let the line go out */
+                crash_now((crash_type_t)t);
+            }
+        }
+    }
+    cli_printf(cli, "types:");
+    for (int t = 0; t < CRASH_COUNT; t++) {
+        cli_printf(cli, " %s", crash_type_names[t]);
+    }
+    cli_printf(cli, "\r\n");
+    return (argc == 1) ? CLI_OK : CLI_ERR_ARGS;
+}
+#endif
 
 /* Secrets print as set/not set, never the value */
 static cli_status_t cmd_fctry(cli_s *cli, int argc, char **argv)
@@ -607,6 +636,9 @@ cli_level_t cli_cmds_start_level(void)
 
 /* Any order works ("?" sorts its output); kept alphabetical to read easily */
 static const cli_cmd_s sys_rows[] = {
+#if !CONFIG_MUNINK_RELEASE
+    CLI_CMD("crash",   "sys crash <type>",                    "crash on purpose (no type: list)",  cmd_crash,   V),
+#endif
     CLI_CMD("heap",    "sys heap",                            "heap free now and lowest",         cmd_heap,    D),
     CLI_CMD("info",    "sys info",                            "firmware, board, slot, security",  cmd_info,    U),
     CLI_CMD("log",     "sys log [none|error|warn|info|debug]", "show or set the log level",        cmd_log,     D),

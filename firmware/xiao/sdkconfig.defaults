@@ -21,9 +21,17 @@ CONFIG_PARTITION_TABLE_OFFSET=0x10000
 CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
 
 # Core dump to the "coredump" partition on a panic or watchdog, ELF format
-# so scripts/coredump.sh (idf.py coredump-info) can decode it
+# so scripts/coredump.sh can decode it
 CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH=y
 CONFIG_ESP_COREDUMP_DATA_FORMAT_ELF=y
+
+# A task that hogs the CPU for 5 s (idle task starved) panics, so a hang
+# leaves a core dump and reboots instead of sitting frozen
+CONFIG_ESP_TASK_WDT_PANIC=y
+
+# 16 hex digits of the ELF's SHA-256 in the app header and core dump, so
+# scripts/coredump.sh can pick the matching ELF from firmware/elf/
+CONFIG_APP_RETRIEVE_LEN_ELF_SHA=16
 
 # Wi-Fi credentials live in our settings (namespace "munink"), so the
 # driver never keeps its own copy and a factory reset really clears them

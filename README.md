@@ -63,7 +63,7 @@ firmware/
 ├── port/esp32/         ESP-IDF implementations of the hal interfaces
 ├── tests/              host unit tests (Unity), fake parts behind hal/
 ├── scripts/            build, flash, monitor, test, provision, coredump, addr2line
-├── factory/            per-unit factory secrets from provision.sh (gitignored)
+├── factory/            per-unit secrets and settings backups (gitignored)
 ├── elf/                one ELF per build, for decoding crashes (gitignored)
 ├── crash/              core dumps pulled from units (gitignored)
 └── xiao/               ESP-IDF project for the board
@@ -156,7 +156,12 @@ Partition layout, factory data, OTA and the security plan:
 
 - `scripts/provision.sh <proto|revA> --api-key <token>` writes a unit's
   factory data once over USB.
-- `scripts/flash.sh --erase` the first time after a layout change.
+- `scripts/flash.sh --erase` wipes the chip. It backs up settings and
+  factory data first and writes them back after.
+- `scripts/unit_data.sh backup | show | restore` saves every setting and
+  key of a unit to `firmware/factory/backups/` (gitignored), writes them
+  back, copies settings to another unit, or sets one up from a settings
+  file without the setup portal.
 - `scripts/coredump.sh` pulls the last crash off a unit, saves it in
   `firmware/crash/` and decodes it (every task's backtrace). `show` and
   `gdb` reopen a saved one. See [docs/FLASH.md](docs/FLASH.md#core-dump).

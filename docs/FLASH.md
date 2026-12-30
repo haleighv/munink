@@ -119,6 +119,52 @@ image built for a different board.
 - Still to build: the download itself (`esp_https_ota`), where updates come
   from, and signature checks (see the security plan).
 
+## Backing up and restoring a unit
+
+`scripts/unit_data.sh` copies a unit's settings and factory data to the
+host and back, over USB. Close the monitor first.
+
+| Command | Does |
+|---|---|
+| `unit_data.sh backup` | Reads `nvs` and `fctry` into `firmware/factory/backups/<mac>/<date>-<time>/` and prints every key |
+| `unit_data.sh show [mac]` | Prints the newest backup, or a unit's |
+| `unit_data.sh restore` | Writes this unit's latest backup back: settings and factory data |
+| `unit_data.sh restore --from <mac>` | Copies another unit's settings (Wi-Fi, stop, API key) to this one. Factory data stays, unless `--fctry` |
+| `unit_data.sh restore --settings <file>` | Writes a settings file you wrote by hand: sets up a unit without the setup portal |
+
+A backup folder holds:
+
+- `settings.csv`: every key in `nvs` (Wi-Fi SSID and password, API key,
+  stop code, serial)
+- `fctry.csv`: board, factory API key, setup and unlock passwords
+- `nvs.bin`, `fctry.bin`: the raw partitions, as read
+- `unit.txt`: MAC and date
+
+Everything is plain text, secrets included. It lives under
+`firmware/factory/` (gitignored) next to `units.csv`. Keep that folder off
+anything shared or synced.
+
+Restore builds fresh images from the CSVs rather than writing the raw
+images back, so it works after a layout change and drops ESP-IDF's own
+keys (RF calibration), which are rebuilt on the next boot.
+`flash.sh --erase` runs backup before the erase and restore after.
+
+A settings file is ESP-IDF's NVS CSV format (`esp_idf_nvs_partition_gen`).
+Every value is a string; leave out keys you don't want set:
+
+```
+key,type,encoding,value
+munink,namespace,,
+wifi_ssid,data,string,My Network
+wifi_pass,data,string,my wifi password
+api_key,data,string,<511 token>
+stop_code,data,string,12345
+```
+
+Once flash encryption is on (security plan), raw reads return ciphertext
+and this tool stops working. Before then it needs a dev-level CLI export
+over an unlocked console instead.
+
 ## Core dump
 
 ### What gets saved
@@ -265,9 +311,11 @@ The old layout (single 1.5 MB app at 0x10000, `nvs` at 0x9000) is
 incompatible. Once per unit, from `firmware/`:
 
 1. `rm xiao/sdkconfig` so the new `sdkconfig.defaults` apply.
-2. `./scripts/flash.sh --erase`. This wipes settings: put `STOP_CODE` (and
-   Wi-Fi, API key) in `secrets.h` first, or the unit boots into setup mode.
-3. Quit the monitor (`Ctrl+]`), then
+2. `./scripts/flash.sh --erase`. On a unit already on this layout it backs
+   up and restores settings and factory data around the erase. On the old
+   layout there's nothing it can read, so put `STOP_CODE` (and Wi-Fi, API
+   key) in `secrets.h` first, or the unit boots into setup mode.
+3. If the unit had no factory data: quit the monitor (`Ctrl+]`), then
    `./scripts/provision.sh proto --api-key <token>` (or `revA`).
 4. Reset in the monitor and check: the boot log says
    `fctry: board proto, api key set`, and `sys info`, `flash part` and

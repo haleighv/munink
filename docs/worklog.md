@@ -25,9 +25,22 @@ Newest first. What changed, what was learned, what's next.
 - Builds clean in dev and release; `sys crash` isn't in the release
   image. Not yet run on the proto.
 
+**Unit backup and restore**
+
+- `scripts/unit_data.sh`: `backup` reads `nvs` and `fctry` over USB into
+  `firmware/factory/backups/<mac>/` as CSVs of every key (Wi-Fi, API key,
+  stop, serial, board, passwords) plus the raw images. `restore` writes
+  them back from the CSVs, copies settings to another unit, or writes a
+  hand-written settings file (setup without the portal).
+- `scripts/nvs_export.py`: NVS image to the CSV format
+  `esp_idf_nvs_partition_gen` reads. Round trip tested on the host.
+- `flash.sh --erase` now backs up before the erase and restores after,
+  so an erase no longer loses the stop code and Wi-Fi.
+
 **Next**
 
 - Run every `sys crash` type on the proto and check the decode.
+- Run `unit_data.sh backup`, `flash.sh --erase` and `restore` on the proto.
 
 ## 2026-12-28
 

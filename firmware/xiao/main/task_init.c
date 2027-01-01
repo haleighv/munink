@@ -13,6 +13,7 @@
 #include "log.h"
 #include "mode.h"
 #include "task_cli.h"
+#include "charge.h"
 #include "task_led.h"
 #include "task_display.h"
 #include "task_setup.h"
@@ -31,6 +32,9 @@ static const task_descriptor_s normal_tasks[] = {
     {task_display,        "display",      1024*4, NULL, TASK_PRIORITY_NORMAL, NULL, true },
     {task_transit,        "transit",      1024*20, NULL, TASK_PRIORITY_NORMAL, NULL, true },   /* tinfl + TLS */
     {task_shake,          "shake",        1024*3, NULL, TASK_PRIORITY_LOW,    NULL, true },
+#if CONFIG_MUNINK_REVA
+    {task_charge,         "charge",       1024*3, NULL, TASK_PRIORITY_LOW,    NULL, true },
+#endif
 };
 
 /* MODE_SETUP: access point and setup page instead of Wi-Fi + transit */
@@ -39,6 +43,9 @@ static const task_descriptor_s setup_tasks[] = {
     {task_led,            "led",          1024*2, NULL, TASK_PRIORITY_LOW,    NULL, true },
     {task_display,        "display",      1024*4, NULL, TASK_PRIORITY_NORMAL, NULL, true },
     {task_setup,          "setup",        1024*6, NULL, TASK_PRIORITY_NORMAL, NULL, true },
+#if CONFIG_MUNINK_REVA
+    {task_charge,         "charge",       1024*3, NULL, TASK_PRIORITY_LOW,    NULL, true },
+#endif
 };
 
 /* Returns how many created tasks will call task_sync() */

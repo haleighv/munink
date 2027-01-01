@@ -47,7 +47,7 @@ void task_shake(void *arg)
     vTaskDelay(pdMS_TO_TICKS(SHAKE_ARM_DELAY_MS));
     int32_t rc = hal_accel_start(acc);
     if (rc != 0) {
-        LOG_E("accel start: %s", strerror(-rc));
+        LOG_E("accelerometer start: %s", strerror(-rc));
         vTaskDelete(NULL);
     }
 

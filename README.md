@@ -135,16 +135,16 @@ dev builds run at **dev** (everything). Details: [docs/FLASH.md](docs/FLASH.md#c
 | `config [set <key> <value> \| clear <key\|all>]` | user (set/clear: diag) | show or change settings |
 | `setup` | user | restart into Wi-Fi setup mode |
 | `shutdown` | user | "Off" screen, deep sleep until a hard shake |
-| `sys info` | user | firmware, board ID, serial, last reset reason, running slot, security state |
-| `sys version` / `sys uptime` / `sys reset` | user | version and build time, time since boot, software reset |
-| `sys tasks` / `sys heap` | diag | task state and free stack, heap free now and lowest |
-| `sys log [level]` | diag | show or set the log level |
-| `sys crash <type>` | dev | crash on purpose to test core dumps (dev builds only) |
-| `flash part` | diag | partition table |
+| `system info` | user | firmware, board ID, serial, last reset reason, running slot, security state |
+| `system version` / `system uptime` / `system reset` | user | version and build time, time since boot, software reset |
+| `system tasks` / `system heap` | diag | task state and free stack, heap free now and lowest |
+| `system log [level]` | diag | show or set the log level |
+| `system crash <type>` | dev | crash on purpose to test core dumps (dev builds only) |
+| `flash partitions` | diag | partition table |
 | `flash coredump [erase]` | diag | last crash: reason, task, registers, stack addresses; or clear it |
-| `flash fctry` | diag | factory data, secrets as set/not set |
-| `disp <bus\|clear\|test\|splash>` | diag | redraw the e-paper |
-| `accel [id\|status\|stop]` | diag | one x/y/z sample in mg, or chip info |
+| `flash factory` | diag | factory data, secrets as set/not set |
+| `display <bus\|clear\|test\|splash>` | diag | redraw the e-paper |
+| `accelerometer [id\|status\|stop\|selftest]` | diag | one x/y/z sample in mg, chip info, or self-test |
 | `led <on\|off\|blink> [ms]` | diag | user LED mode |
 | `sleep` | diag | deep sleep until a tap |
 | `unlock <password>` / `lock` | user / diag | open diagnostics, or lock again |

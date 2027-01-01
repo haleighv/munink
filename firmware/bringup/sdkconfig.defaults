@@ -3,7 +3,7 @@ CONFIG_IDF_TARGET="esp32c6"
 CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
 
 # Same partition table as the product firmware, so this app lands in ota_0
-# and leaves nvs and fctry alone. The product firmware flashes over it.
+# and leaves nvs and factory alone. The product firmware flashes over it.
 CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="../xiao/partitions.csv"
 CONFIG_PARTITION_TABLE_OFFSET=0x10000

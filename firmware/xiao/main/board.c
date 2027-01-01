@@ -15,6 +15,8 @@
 #include "esp32_kvs.h"
 #include "esp32_spi.h"
 #include "esp32_i2c.h"
+#include "esp32_pwm.h"
+#include "charge.h"
 #include "fb.h"
 #include "log.h"
 #include "spi_bus.h"
@@ -45,6 +47,12 @@ static bool      accel_ok;
 #if CONFIG_MUNINK_REVA
 static esp32_i2c_s i2c;
 static lis2dw12_s  accel;
+static esp32_pwm_s pwm;
+static bq25180_s   charger;
+static max17048_s  gauge;
+static tmp1075_s   temperature;
+static headlight_s headlight;
+static bool        charger_ok, gauge_ok, temperature_ok, headlight_ok;
 #else
 static adxl362_s   accel;
 #endif
@@ -73,49 +81,152 @@ static esp_err_t epd_bringup(void)
 
 /* --- Rev A: I2C parts --- */
 
-#define ADDR_GAUGE      0x36
-#define ADDR_CHG        0x6A
-
-/* BQ25180 (datasheet SLUSE99C): IC_CTRL 0x07 bits 1:0 WATCHDOG_SEL, 11 =
- * off. Left on, it resets every register to default after 160 s without
- * an I2C access. ICHG_CTRL 0x04: bit 7 CHG_DIS, bits 6:0 the code;
- * 40 + (code - 31) * 10 mA above 35 mA, so 300 mA is code 57. */
-#define CHG_REG_ICHG    0x04
-#define CHG_REG_IC_CTRL 0x07
-#define CHG_ICHG_300MA  57
-
-static void charger_init(void)
+static void charger_bringup(void)
 {
-    hal_i2c_s *bus = esp32_i2c_hal(&i2c);
-    uint8_t v;
-    if (hal_i2c_read_regs(bus, ADDR_CHG, CHG_REG_IC_CTRL, &v, 1) != 0) {
-        LOG_E("charger not answering");
+    int32_t rc = bq25180_init(&charger, esp32_i2c_hal(&i2c));
+    if (rc != 0) {
+        LOG_E("charger init: %s", strerror(-rc));
         return;
     }
-    (void)hal_i2c_write_reg(bus, ADDR_CHG, CHG_REG_IC_CTRL, v | 0x03);
-    (void)hal_i2c_write_reg(bus, ADDR_CHG, CHG_REG_ICHG, CHG_ICHG_300MA);
-    LOG_I("charger: watchdog off, 300 mA");
+    /* Left on, the watchdog resets every register to default after 160 s
+     * without an I2C access, dropping the charge current back to 10 mA.
+     * Current and voltage are charge.c's job (temperature limits). */
+    rc = bq25180_set_watchdog(&charger, BQ25180_WATCHDOG_OFF);
+    if (rc == 0) {
+        rc = bq25180_set_interrupts(&charger, BQ25180_INT_DEFAULT);
+    }
+    if (rc != 0) {
+        LOG_E("charger setup: %s", strerror(-rc));
+        return;
+    }
+    charger_ok = true;
+    LOG_I("charger: watchdog off");
 }
+
+static void temperature_bringup(void)
+{
+    int32_t rc = tmp1075_init(&temperature, esp32_i2c_hal(&i2c), TMP1075_ADDR_GND);
+    if (rc == 0) {
+        rc = tmp1075_set_continuous(&temperature, TMP1075_RATE_220MS);
+    }
+    if (rc != 0) {
+        LOG_E("temperature sensor init: %s", strerror(-rc));
+        return;
+    }
+    temperature_ok = true;
+}
+
+static void gauge_bringup(void)
+{
+    int32_t rc = max17048_init(&gauge, esp32_i2c_hal(&i2c));
+    if (rc != 0) {
+        LOG_E("fuel gauge init: %s", strerror(-rc));
+        return;
+    }
+    gauge_ok = true;
+    /* The gauge's model drifts with temperature; the board sensor is
+     * close enough to the cell. Datasheet default RCOMP tempcos. */
+    int32_t mc;
+    if (temperature_ok && tmp1075_read_mc(&temperature, &mc) == 0) {
+        (void)max17048_compensate_temperature(&gauge, mc, MAX17048_RCOMP0_DEFAULT,
+                                              MAX17048_TEMPCO_UP_X100, MAX17048_TEMPCO_DOWN_X100);
+    }
+}
+
+/* Common anode: pins are inverted so "full on" drives the pin low */
+static void headlight_bringup(void)
+{
+    static const int pins[3] = { PIN_LED_R, PIN_LED_G, PIN_LED_B };
+    esp_err_t err = esp32_pwm_init(&pwm, pins, 3, HEADLIGHT_PWM_HZ, true);
+    if (err != ESP_OK) {
+        LOG_E("headlight pwm: %s", esp_err_to_name(err));
+        return;
+    }
+    if (headlight_init(&headlight, esp32_pwm_hal(&pwm), 0, 1, 2) != 0) {
+        LOG_E("headlight init");
+        return;
+    }
+    headlight_ok = true;
+}
+
+/* The LIS2DW12 needs up to 20 ms after power-up before it answers */
+#define ACCEL_INIT_TRIES    5
+#define ACCEL_INIT_WAIT_MS  10
 
 static void accel_bringup(void)
 {
-    int32_t rc = lis2dw12_init(&accel, esp32_i2c_hal(&i2c), LIS2DW12_ADDR_SA0_HIGH);
+    int32_t rc = -EIO;
+    for (int i = 0; i < ACCEL_INIT_TRIES && rc != 0 && rc != -ENODEV; i++) {
+        if (i > 0) {
+            vTaskDelay(pdMS_TO_TICKS(ACCEL_INIT_WAIT_MS));
+        }
+        rc = lis2dw12_init(&accel, esp32_i2c_hal(&i2c), LIS2DW12_ADDR_SA0_HIGH);
+    }
     if (rc != 0) {
-        LOG_E("accel init: %s", strerror(-rc));
+        LOG_E("accelerometer init: %s", strerror(-rc));
         return;
     }
     accel_ok = true;
-    LOG_I("accel: lis2dw12 ok");
+    LOG_I("accelerometer: lis2dw12 ok");
 }
 
 int32_t board_battery_mv(void)
 {
-    uint8_t b[2];
-    if (hal_i2c_read_regs(esp32_i2c_hal(&i2c), ADDR_GAUGE, 0x02, b, 2) != 0) {
+    uint16_t mv;
+    if (!gauge_ok || max17048_read_voltage_mv(&gauge, &mv) != 0) {
         return -1;
     }
-    uint32_t raw = ((uint32_t)b[0] << 8) | b[1];
-    return (int32_t)((raw * 78125UL) / 1000000UL);      /* VCELL: 78.125 uV/LSB */
+    return mv;
+}
+
+void board_battery(board_battery_s *out)
+{
+    *out = (board_battery_s){ -1, -1, -1, -1, -1 };
+    out->mv = board_battery_mv();
+    uint8_t pct;
+    if (gauge_ok && max17048_read_soc_percent(&gauge, &pct) == 0) {
+        out->percent = pct;
+    }
+    bq25180_status_s st;
+    if (charger_ok && bq25180_read_status(&charger, &st) == 0) {
+        out->usb = st.input_good ? 1 : 0;
+        out->charging = (st.charge == BQ25180_CHARGE_DONE) ? 2 : (st.charge == BQ25180_CHARGE_NOT_CHARGING) ? 0 : 1;
+    }
+    int32_t mc;
+    if (temperature_ok && tmp1075_read_mc(&temperature, &mc) == 0) {
+        out->board_mc = mc;
+    }
+}
+
+void board_prepare_sleep(void)
+{
+    charge_prepare_sleep();
+    if (headlight_ok) {
+        (void)headlight_off(&headlight);
+    }
+    if (temperature_ok) {
+        (void)tmp1075_shutdown(&temperature);
+    }
+}
+
+bq25180_s *board_charger(void)
+{
+    return charger_ok ? &charger : NULL;
+}
+
+max17048_s *board_gauge(void)
+{
+    return gauge_ok ? &gauge : NULL;
+}
+
+tmp1075_s *board_temperature(void)
+{
+    return temperature_ok ? &temperature : NULL;
+}
+
+headlight_s *board_headlight(void)
+{
+    return headlight_ok ? &headlight : NULL;
 }
 
 static bool epd_lines_driven;   /* SPI device attached to the panel lines */
@@ -171,7 +282,7 @@ static void accel_bringup(void)
 {
     esp_err_t err = esp32_spi_init(&accel_spi, SPI_BUS_HOST, PIN_ACCEL_CS, ACCEL_SPI_HZ, SPI_BUS_MAX_XFER);
     if (err != ESP_OK) {
-        LOG_E("accel spi: %s", esp_err_to_name(err));
+        LOG_E("accelerometer spi: %s", esp_err_to_name(err));
         return;
     }
 
@@ -179,17 +290,17 @@ static void accel_bringup(void)
     if (rc == -ENODEV) {
         adxl362_id_s id = { 0 };
         (void)adxl362_read_id(&accel, &id);
-        LOG_E("accel id mismatch: ad 0x%02x mst 0x%02x part 0x%02x (expect 0x%02x 0x%02x 0x%02x)",
+        LOG_E("accelerometer id mismatch: ad 0x%02x mst 0x%02x part 0x%02x (expect 0x%02x 0x%02x 0x%02x)",
               id.devid_ad, id.devid_mst, id.part_id,
               ADXL362_DEVID_AD, ADXL362_DEVID_MST, ADXL362_PART_ID);
         return;
     }
     if (rc != 0) {
-        LOG_E("accel init: %s", strerror(-rc));
+        LOG_E("accelerometer init: %s", strerror(-rc));
         return;
     }
     accel_ok = true;
-    LOG_I("accel: adxl362 ok");
+    LOG_I("accelerometer: adxl362 ok");
 }
 
 /* The XIAO's antenna switch has to be powered and pointed at the onboard
@@ -216,6 +327,35 @@ int32_t board_battery_mv(void)
     return -1;
 }
 
+void board_battery(board_battery_s *out)
+{
+    *out = (board_battery_s){ -1, -1, -1, -1, -1 };
+}
+
+void board_prepare_sleep(void)
+{
+}
+
+bq25180_s *board_charger(void)
+{
+    return NULL;
+}
+
+max17048_s *board_gauge(void)
+{
+    return NULL;
+}
+
+tmp1075_s *board_temperature(void)
+{
+    return NULL;
+}
+
+headlight_s *board_headlight(void)
+{
+    return NULL;
+}
+
 #endif
 
 esp_err_t board_init(void)
@@ -239,9 +379,16 @@ esp_err_t board_init(void)
         LOG_E("i2c: %s", esp_err_to_name(err));
         return err;
     }
-    charger_init();
+    charger_bringup();
+    temperature_bringup();
+    gauge_bringup();
+    headlight_bringup();
     accel_bringup();
-    LOG_I("battery %ld mV", (long)board_battery_mv());
+    charge_init();
+    board_battery_s b;
+    board_battery(&b);
+    LOG_I("battery %ld mV %ld%%, usb %s, board %ld mC", (long)b.mv, (long)b.percent,
+          (b.usb == 1) ? "yes" : "no", (long)b.board_mc);
     return ESP_OK;
 #else
     rf_switch_init();

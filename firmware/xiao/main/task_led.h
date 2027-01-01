@@ -21,6 +21,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include "headlight.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -43,6 +44,12 @@ bool led_set(led_mode_t mode, uint16_t period_ms);
 static inline bool led_on(void)                 { return led_set(LED_MODE_ON, 0); }
 static inline bool led_off(void)                { return led_set(LED_MODE_OFF, 0); }
 static inline bool led_blink(uint16_t ms)       { return led_set(LED_MODE_BLINK, ms); }
+
+/* Rev A headlights: color used while on or blinking, and brightness
+ * 0 to 100 %. Ignored on the prototype (led_has_color() is false). */
+bool led_set_color(headlight_rgb_s c);
+bool led_set_brightness(uint8_t percent);
+bool led_has_color(void);
 
 /* "off", "on", "blink" and back, for the CLI */
 const char *led_mode_name(led_mode_t mode);

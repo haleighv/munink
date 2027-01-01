@@ -66,6 +66,10 @@ add_library(shake lib/shake.c)              # shake gesture detector
 target_include_directories(shake PUBLIC lib)
 target_compile_options(shake PRIVATE -Wall -Wextra -Wpedantic)
 
+add_library(charge_policy lib/charge_policy.c)  # charging temperature zones
+target_include_directories(charge_policy PUBLIC lib)
+target_compile_options(charge_policy PRIVATE -Wall -Wextra -Wpedantic)
+
 # --- Drivers: portable, talk only through lib/hal interfaces ---
 add_library(hal INTERFACE)                  # header-only interfaces (spi, gpio, time, accel)
 target_include_directories(hal INTERFACE lib/hal)
@@ -79,6 +83,16 @@ add_library(ssd1680 lib/drivers/ssd1680.c)  # e-paper controller
 target_include_directories(ssd1680 PUBLIC lib/drivers)
 target_link_libraries(ssd1680 PUBLIC hal)
 target_compile_options(ssd1680 PRIVATE -Wall -Wextra -Wpedantic)
+
+# Rev A I2C parts and the headlights: same pattern, one library each
+#   bq25180 charger, max17048 fuel gauge, tmp1075 temperature,
+#   lis2dw12 accelerometer, headlight RGB over hal_pwm
+foreach(driver bq25180 max17048 tmp1075 lis2dw12 headlight)
+  add_library(${driver} lib/drivers/${driver}.c)
+  target_include_directories(${driver} PUBLIC lib/drivers)
+  target_link_libraries(${driver} PUBLIC hal)
+  target_compile_options(${driver} PRIVATE -Wall -Wextra -Wpedantic)
+endforeach()
 
 # --- Tests: host only ---
 include(CTest)                              # enables testing + ctest
@@ -141,3 +155,18 @@ add_test(NAME test_form COMMAND test_form)
 add_executable(test_shake tests/test_shake.c)
 target_link_libraries(test_shake PRIVATE shake unity)
 add_test(NAME test_shake COMMAND test_shake)
+
+# Rev A drivers against a fake I2C bus (register files with hooks)
+add_library(fake_i2c tests/fake_i2c.c)
+target_include_directories(fake_i2c PUBLIC tests)
+target_link_libraries(fake_i2c PUBLIC hal)
+
+foreach(driver bq25180 max17048 tmp1075 lis2dw12 headlight)
+  add_executable(test_${driver} tests/test_${driver}.c)
+  target_link_libraries(test_${driver} PRIVATE ${driver} fake_i2c fake_time unity)
+  add_test(NAME test_${driver} COMMAND test_${driver})
+endforeach()
+
+add_executable(test_charge_policy tests/test_charge_policy.c)
+target_link_libraries(test_charge_policy PRIVATE charge_policy unity)
+add_test(NAME test_charge_policy COMMAND test_charge_policy)

@@ -1,13 +1,13 @@
 /*
  * factory.c
  *
- * Reads the "fctry" partition into RAM at boot. See factory.h.
+ * Reads the "factory" partition into RAM at boot. See factory.h.
  *
  * Author: Haleigh (haleighv)
  * Copyright (c) 2026 haleighv
  * SPDX-License-Identifier: MIT
  */
-#define LOG_TAG "fctry"
+#define LOG_TAG "factory"
 #include "factory.h"
 #include "config.h"
 #include "log.h"
@@ -45,6 +45,9 @@ void factory_init(void)
 
     nvs_handle_t h;
     err = nvs_open_from_partition(FACTORY_PARTITION, FACTORY_NAMESPACE, NVS_READONLY, &h);
+    if (err == ESP_ERR_NVS_NOT_FOUND) {
+        err = nvs_open_from_partition(FACTORY_PARTITION, FACTORY_NAMESPACE_OLD, NVS_READONLY, &h);
+    }
     if (err != ESP_OK) {
         LOG_W("factory partition empty (%s), run scripts/provision.sh", esp_err_to_name(err));
         return;

@@ -6,14 +6,14 @@
 #   ./unit_data.sh backup  [-p port]
 #   ./unit_data.sh show    [dir|mac]
 #   ./unit_data.sh restore [-p port] [--from dir|mac] [--settings file]
-#                          [--fctry | --no-fctry]
+#                          [--factory | --no-factory]
 #
-# backup   Reads the nvs (settings) and fctry (factory data) partitions,
+# backup   Reads the nvs (settings) and factory (factory data) partitions,
 #          saves the raw images and a CSV of every key, in plain text:
 #            firmware/factory/backups/<mac>/<date>-<time>/
 #              settings.csv  Wi-Fi SSID and password, API key, stop, serial
-#              fctry.csv     board, factory API key, setup and unlock passwords
-#              nvs.bin, fctry.bin, unit.txt (MAC, date)
+#              factory.csv   board, factory API key, setup and unlock passwords
+#              nvs.bin, factory.bin, unit.txt (MAC, date)
 #          and points firmware/factory/backups/<mac>/latest at it.
 # show     Prints a backup (default: the newest one of any unit).
 # restore  Builds fresh partition images from the CSVs and writes them.
@@ -22,7 +22,7 @@
 #   --from      a backup folder, or a MAC (its latest backup). Restoring
 #               another unit's backup copies its settings only, because
 #               factory data holds per-unit keys and passwords. Add
-#               --fctry to copy that too.
+#               --factory to copy that too.
 #   --settings  a settings CSV you wrote by hand (format: docs/FLASH.md),
 #               to set up a unit over USB without the setup portal.
 #
@@ -36,7 +36,7 @@ source scripts/idf_env.sh
 
 PART_OFFSET=0x10000      # CONFIG_PARTITION_TABLE_OFFSET
 NVS_SIZE=0x6000          # partitions.csv
-FCTRY_SIZE=0x3000
+FACTORY_SIZE=0x3000
 backups="$fw/factory/backups"
 
 usage() { sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
@@ -48,15 +48,15 @@ shift
 port="${ESPPORT:-}"
 from=""
 settings=""
-fctry_mode="auto"
+factory_mode="auto"
 show_arg=""
 while [[ $# -gt 0 ]]; do
     case "$1" in
         -p|--port)  port="$2"; shift 2 ;;
         --from)     from="$2"; shift 2 ;;
         --settings) settings="$2"; shift 2 ;;
-        --fctry)    fctry_mode="yes"; shift ;;
-        --no-fctry) fctry_mode="no"; shift ;;
+        --factory)    factory_mode="yes"; shift ;;
+        --no-factory) factory_mode="no"; shift ;;
         -h|--help)  usage ;;
         -*)         usage ;;
         *)          show_arg="$1"; shift ;;
@@ -101,7 +101,7 @@ show_backup() {
     local d="$1"
     echo "== ${d#"$fw/"}"
     [[ -f "$d/unit.txt" ]] && cat "$d/unit.txt"
-    for f in settings.csv fctry.csv; do
+    for f in settings.csv factory.csv fctry.csv; do
         [[ -f "$d/$f" ]] || continue
         echo "-- $f"
         # key = value, without the CSV header and type columns
@@ -123,7 +123,7 @@ backup)
     dir="$backups/$mac/$(date +%Y%m%d-%H%M%S)"
     mkdir -p "$dir"
     echo "unit $mac: reading settings and factory data..."
-    for p in nvs fctry; do
+    for p in nvs factory; do
         if ! out="$("${parttool[@]}" read_partition --partition-name "$p" \
                     --output "$dir/$p.bin" 2>&1)"; then
             echo "$out" >&2
@@ -131,7 +131,7 @@ backup)
         fi
     done
     python "$fw/scripts/nvs_export.py" "$dir/nvs.bin" > "$dir/settings.csv"
-    python "$fw/scripts/nvs_export.py" "$dir/fctry.bin" > "$dir/fctry.csv"
+    python "$fw/scripts/nvs_export.py" "$dir/factory.bin" > "$dir/factory.csv"
     printf 'mac %s\ndate %s\n' "$mac" "$(date '+%F %T')" > "$dir/unit.txt"
     ln -sfn "$(basename "$dir")" "$backups/$mac/latest"
     show_backup "$dir"
@@ -162,20 +162,24 @@ restore)
     settings_csv="${settings:-${src:+$src/settings.csv}}"
     [[ -f "$settings_csv" ]] || { echo "no settings CSV: $settings_csv" >&2; exit 1; }
 
-    # Factory data: same unit yes, another unit only with --fctry
+    # Factory data: same unit yes, another unit only with --factory
     src_mac=""
     [[ -n "$src" && -f "$src/unit.txt" ]] && src_mac="$(awk '/^mac / {print $2}' "$src/unit.txt")"
-    write_fctry=0
-    case "$fctry_mode" in
-        yes)  write_fctry=1 ;;
-        no)   write_fctry=0 ;;
-        auto) [[ -n "$src" && "$src_mac" == "$mac" ]] && write_fctry=1 ;;
+    write_factory=0
+    case "$factory_mode" in
+        yes)  write_factory=1 ;;
+        no)   write_factory=0 ;;
+        auto) [[ -n "$src" && "$src_mac" == "$mac" ]] && write_factory=1 ;;
     esac
-    if (( write_fctry )) && [[ -z "$src" || ! -f "$src/fctry.csv" ]]; then
-        echo "--fctry needs a backup to copy factory data from (--from)" >&2
+    # Backups from before the rename call it fctry.csv
+    fcsv=""
+    [[ -n "$src" && -f "$src/factory.csv" ]] && fcsv="$src/factory.csv"
+    [[ -z "$fcsv" && -n "$src" && -f "$src/fctry.csv" ]] && fcsv="$src/fctry.csv"
+    if (( write_factory )) && [[ -z "$fcsv" ]]; then
+        echo "--factory needs a backup to copy factory data from (--from)" >&2
         exit 1
     fi
-    if (( write_fctry )) && [[ -n "$src_mac" && "$src_mac" != "$mac" ]]; then
+    if (( write_factory )) && [[ -n "$src_mac" && "$src_mac" != "$mac" ]]; then
         echo "WARNING: copying factory data from $src_mac to $mac: both units will"
         echo "share one API key and the same passwords."
     fi
@@ -185,11 +189,11 @@ restore)
     python -m esp_idf_nvs_partition_gen generate "$settings_csv" "$work/nvs.bin" "$NVS_SIZE" >/dev/null
     echo "unit $mac: writing settings from ${settings_csv#"$fw/"}"
     "${parttool[@]}" write_partition --partition-name nvs --input "$work/nvs.bin" >/dev/null
-    if (( write_fctry )); then
-        python -m esp_idf_nvs_partition_gen generate "$src/fctry.csv" "$work/fctry.bin" "$FCTRY_SIZE" >/dev/null
+    if (( write_factory )); then
+        python -m esp_idf_nvs_partition_gen generate "$fcsv" "$work/factory.bin" "$FACTORY_SIZE" >/dev/null
         echo "unit $mac: writing factory data from ${src#"$fw/"}"
-        # fctry is read-only for the app, so the host tool needs the override
-        "${parttool[@]}" write_partition --partition-name fctry --input "$work/fctry.bin" \
+        # The factory partition is read-only for the app, so the host tool needs the override
+        "${parttool[@]}" write_partition --partition-name factory --input "$work/factory.bin" \
             --ignore-readonly >/dev/null
     else
         echo "factory data left as is"

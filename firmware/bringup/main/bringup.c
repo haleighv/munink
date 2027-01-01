@@ -279,9 +279,14 @@ static int cmd_scan(int argc, char **argv)
 }
 
 /* i2c rd <addr> <reg> [n] / i2c wr <addr> <reg> <byte>... (hex) */
+static int cmd_i2cstress(int argc, char **argv);
+
 static int cmd_i2c(int argc, char **argv)
 {
-    if (argc >= 4 && strcmp(argv[1], "rd") == 0) {
+    if (argc == 2 && strcmp(argv[1], "stress") == 0) {
+        return cmd_i2cstress(argc, argv);
+    }
+    if (argc >= 4 && strcmp(argv[1], "read") == 0) {
         uint8_t a = strtoul(argv[2], NULL, 16), r = strtoul(argv[3], NULL, 16);
         int n = (argc > 4) ? atoi(argv[4]) : 1;
         uint8_t buf[32];
@@ -300,7 +305,7 @@ static int cmd_i2c(int argc, char **argv)
         printf("\n");
         return 0;
     }
-    if (argc >= 5 && strcmp(argv[1], "wr") == 0) {
+    if (argc >= 5 && strcmp(argv[1], "write") == 0) {
         uint8_t a = strtoul(argv[2], NULL, 16), r = strtoul(argv[3], NULL, 16);
         uint8_t buf[6];
         int n = 0;
@@ -311,7 +316,7 @@ static int cmd_i2c(int argc, char **argv)
         printf("%s\n", esp_err_to_name(err));
         return err != ESP_OK;
     }
-    printf("i2c rd <addr> <reg> [n]  |  i2c wr <addr> <reg> <byte>...   (hex)\n");
+    printf("i2c read <addr> <reg> [n] | i2c write <addr> <reg> <byte>... (hex) | i2c stress\n");
     return 1;
 }
 
@@ -390,7 +395,7 @@ static int cmd_chg(int argc, char **argv)
         return chg_status();
     }
     uint8_t v;
-    if (strcmp(argv[1], "wdoff") == 0) {
+    if (strcmp(argv[1], "watchdog") == 0 && argc == 3 && strcmp(argv[2], "off") == 0) {
         if (rd8(ADDR_CHG, 0x07, &v) != ESP_OK) {
             printf("read failed\n");
             return 1;
@@ -399,7 +404,7 @@ static int cmd_chg(int argc, char **argv)
         printf("IC_CTRL 0x%02x -> 0x%02x: %s\n", v, v | 0x03, esp_err_to_name(e));
         return 0;
     }
-    if (strcmp(argv[1], "ichg") == 0 && argc == 3) {
+    if (strcmp(argv[1], "current") == 0 && argc == 3) {
         int ma = atoi(argv[2]);
         uint8_t code;
         if (ma < 5 || ma > 1000) {
@@ -419,7 +424,7 @@ static int cmd_chg(int argc, char **argv)
         printf("charging %s: %s\n", off ? "disabled" : "enabled", esp_err_to_name(wr8(ADDR_CHG, 0x04, v)));
         return 0;
     }
-    printf("chg | chg wdoff | chg ichg <mA> | chg on | chg off\n");
+    printf("charger | charger watchdog off | charger current <mA> | charger on | charger off\n");
     return 1;
 }
 
@@ -456,11 +461,11 @@ static int cmd_gauge(int argc, char **argv)
         printf("GAUGELINE mv=%u soc=%u\n", mv, soc >> 8);
         return 0;
     }
-    if (strcmp(argv[1], "qs") == 0) {
+    if (strcmp(argv[1], "quickstart") == 0) {
         printf("quick start: %s\n", esp_err_to_name(wr16(ADDR_GAUGE, 0x06, 0x4000)));
         return 0;
     }
-    if (strcmp(argv[1], "valrt") == 0 && argc == 3) {
+    if (strcmp(argv[1], "alert") == 0 && argc == 3) {
         int mv = atoi(argv[2]);
         uint16_t valrt = (uint16_t)(((mv / 20) & 0xFF) << 8) | 0xFF;
         printf("VALRT min %d mV: %s\n", (valrt >> 8) * 20, esp_err_to_name(wr16(ADDR_GAUGE, 0x14, valrt)));
@@ -481,7 +486,7 @@ static int cmd_gauge(int argc, char **argv)
                gpio_get_level(PIN_SENS_ALERT));
         return 0;
     }
-    printf("gauge | gauge qs | gauge valrt <min mV> | gauge clear\n");
+    printf("gauge | gauge quickstart | gauge alert <min mV> | gauge clear\n");
     return 1;
 }
 
@@ -519,18 +524,18 @@ static int cmd_temp(int argc, char **argv)
         wr16(ADDR_TEMP, 0x03, temp_raw(c - 2));     /* HLIM below now: comparator trips */
         vTaskDelay(pdMS_TO_TICKS(200));
         int lv = gpio_get_level(PIN_SENS_ALERT);
-        RESULT("S5", lv == 0, "temp alert (limit %.1f C) pulls IO2 low: reads %d", c - 2, lv);
+        RESULT("S5", lv == 0, "temperature alert (limit %.1f C) pulls IO2 low: reads %d", c - 2, lv);
         return 0;
     }
     if (strcmp(argv[1], "restore") == 0) {
         wr16(ADDR_TEMP, 0x02, temp_raw(75));
         wr16(ADDR_TEMP, 0x03, temp_raw(80));
         vTaskDelay(pdMS_TO_TICKS(200));
-        RESULT("S5c", gpio_get_level(PIN_SENS_ALERT) == 1, "temp alert cleared: IO2 reads %d",
+        RESULT("S5c", gpio_get_level(PIN_SENS_ALERT) == 1, "temperature alert cleared: IO2 reads %d",
                gpio_get_level(PIN_SENS_ALERT));
         return 0;
     }
-    printf("temp | temp alert | temp restore\n");
+    printf("temperature | temperature alert | temperature restore\n");
     return 1;
 }
 
@@ -592,7 +597,7 @@ static int cmd_accel(int argc, char **argv)
                v[0], v[1], v[2], mag);
         return 0;
     }
-    if (strcmp(argv[1], "st") == 0) {
+    if (strcmp(argv[1], "selftest") == 0) {
         float off[3], on[3];
         acc_avg(off, 5);
         wr8(ADDR_ACC, 0x22, 0x40);          /* CTRL3: positive self-test */
@@ -609,7 +614,7 @@ static int cmd_accel(int argc, char **argv)
         RESULT("S2", ok, "accelerometer self-test, 70 to 1500 mg per axis");
         return 0;
     }
-    printf("accel | accel st\n");
+    printf("accelerometer | accelerometer selftest\n");
     return 1;
 }
 
@@ -727,7 +732,7 @@ static int cmd_epd(int argc, char **argv)
     if (s_force) {
         argc--;
     }
-    bool wants_power = (argc >= 3 && strcmp(argv[1], "pwr") == 0 && strcmp(argv[2], "on") == 0) ||
+    bool wants_power = (argc >= 3 && strcmp(argv[1], "power") == 0 && strcmp(argv[2], "on") == 0) ||
                        (argc >= 2 && (strcmp(argv[1], "test") == 0 || strcmp(argv[1], "fill") == 0));
     if (wants_power && !s_force && !battery_ok()) {
         printf("no battery above 3.3 V: turning the panel on from USB alone browns out rev A.\n"
@@ -735,7 +740,7 @@ static int cmd_epd(int argc, char **argv)
         RESULT("EB", false, "panel power refused: no battery");
         return 1;
     }
-    if (argc >= 3 && strcmp(argv[1], "pwr") == 0) {
+    if (argc >= 3 && strcmp(argv[1], "power") == 0) {
         bool on = (strcmp(argv[2], "on") == 0);
         epd_power(on);
         printf("panel power %s: TP5 should read %s\n", on ? "on" : "off", on ? "3.3 V" : "0 V");
@@ -772,7 +777,7 @@ static int cmd_epd(int argc, char **argv)
         epd_power(false);
         return 0;
     }
-    printf("epd pwr on|off | epd test | epd fill white|black|checker|stripes|border\n");
+    printf("panel power on|off | panel test | panel fill white|black|checker|stripes|border\n");
     return 1;
 }
 
@@ -780,31 +785,32 @@ static int cmd_epd(int argc, char **argv)
 /* LEDs                                                                  */
 /* ===================================================================== */
 
-/* led r|g|b|w|off|cycle (L1, L2). Low = on. */
+/* led red|green|blue|white|off|cycle (L1, L2). Low = on. */
 static int cmd_led(int argc, char **argv)
 {
-    if (argc < 2) {
-        printf("led r|g|b|w|off|cycle\n");
-        return 1;
-    }
-    const char *c = argv[1];
-    if (strcmp(c, "cycle") == 0) {
-        const char *seq[] = { "r", "g", "b", "w", "off" };
-        for (int i = 0; i < 5; i++) {
-            char *a[] = { "led", (char *)seq[i] };
-            printf("%s\n", seq[i]);
+    static const struct { const char *name; bool r, g, b; } col[] = {
+        { "red", 1, 0, 0 }, { "green", 0, 1, 0 }, { "blue", 0, 0, 1 },
+        { "white", 1, 1, 1 }, { "off", 0, 0, 0 },
+    };
+    if (argc == 2 && strcmp(argv[1], "cycle") == 0) {
+        for (size_t i = 0; i < sizeof(col) / sizeof(col[0]); i++) {
+            char *a[] = { "led", (char *)col[i].name };
+            printf("%s\n", col[i].name);
             cmd_led(2, a);
             vTaskDelay(pdMS_TO_TICKS(1000));
         }
         return 0;
     }
-    bool r = strchr("rw", c[0]) && strcmp(c, "off") != 0;
-    bool g = strchr("gw", c[0]) != NULL;
-    bool b = strchr("bw", c[0]) != NULL;
-    gpio_set_level(PIN_LED_R, !r);
-    gpio_set_level(PIN_LED_G, !g);
-    gpio_set_level(PIN_LED_B, !b);
-    return 0;
+    for (size_t i = 0; argc == 2 && i < sizeof(col) / sizeof(col[0]); i++) {
+        if (strcmp(argv[1], col[i].name) == 0) {
+            gpio_set_level(PIN_LED_R, !col[i].r);
+            gpio_set_level(PIN_LED_G, !col[i].g);
+            gpio_set_level(PIN_LED_B, !col[i].b);
+            return 0;
+        }
+    }
+    printf("led red | green | blue | white | off | cycle\n");
+    return 1;
 }
 
 /* ===================================================================== */
@@ -830,21 +836,21 @@ static int cmd_edges(int argc, char **argv)
 /* uart tx: send a line on UART0 (TP9). uart rx: print what arrived on TP10. (U4) */
 static int cmd_uart(int argc, char **argv)
 {
-    if (argc > 1 && strcmp(argv[1], "tx") == 0) {
+    if (argc > 1 && strcmp(argv[1], "send") == 0) {
         const char *msg = "munink-uart-ok\r\n";
         uart_write_bytes(UART_NUM_0, msg, strlen(msg));
         uart_wait_tx_done(UART_NUM_0, pdMS_TO_TICKS(100));
         printf("sent munink-uart-ok on TP9 at 115200\n");
         return 0;
     }
-    if (argc > 1 && strcmp(argv[1], "rx") == 0) {
+    if (argc > 1 && strcmp(argv[1], "receive") == 0) {
         uint8_t buf[64];
         int n = uart_read_bytes(UART_NUM_0, buf, sizeof(buf) - 1, pdMS_TO_TICKS(200));
         buf[n < 0 ? 0 : n] = 0;
         printf("UARTLINE rx=%s\n", (char *)buf);
         return 0;
     }
-    printf("uart tx | uart rx\n");
+    printf("uart send | uart receive\n");
     return 1;
 }
 
@@ -855,8 +861,8 @@ static int cmd_uart(int argc, char **argv)
 static int cmd_sleep(int argc, char **argv)
 {
     int secs = (argc > 1) ? atoi(argv[1]) : 60;
-    printf("low power: charger watchdog off, gauge hibernate, temp sensor shutdown,\n"
-           "accel power-down, panel off, LEDs off. Deep sleep %d s (USB drops until it wakes).\n", secs);
+    printf("low power: charger watchdog off, gauge hibernate, temperature sensor shutdown,\n"
+           "accelerometer power-down, panel off, LEDs off. Deep sleep %d s (USB drops until it wakes).\n", secs);
     uint8_t v;
     if (rd8(ADDR_CHG, 0x07, &v) == ESP_OK) {
         wr8(ADDR_CHG, 0x07, v | 0x03);
@@ -945,20 +951,19 @@ void app_main(void)
 
     reg("info",   "chip, MAC, reset reason", cmd_info);
     reg("pins",   "GPIO inputs at rest (I1, U7, L6)", cmd_pins);
-    reg("watch",  "watch <gpio> [s]: print changes (C4, C5, L5)", cmd_watch);
+    reg("watch",  "watch <gpio> [seconds]: print changes (C4, C5, L5)", cmd_watch);
     reg("scan",   "I2C scan (I2)", cmd_scan);
-    reg("ids",    "identity registers (I3)", cmd_ids);
-    reg("i2cstress", "2000 reads at 400 kHz (I4)", cmd_i2cstress);
-    reg("i2c",    "i2c rd <addr> <reg> [n] | i2c wr <addr> <reg> <bytes> (hex)", cmd_i2c);
-    reg("chg",    "charger: status | wdoff | ichg <mA> | on | off (C1, C3)", cmd_chg);
-    reg("gauge",  "fuel gauge: status | qs | valrt <mV> | clear (B1 to B3)", cmd_gauge);
-    reg("temp",   "temperature: read | alert | restore (S4, S5)", cmd_temp);
-    reg("accel",  "accelerometer: read | st (S1, S2)", cmd_accel);
-    reg("epd",    "panel: pwr on|off | test | fill <pattern> (P7, E2 to E4)", cmd_epd);
-    reg("led",    "headlights: r | g | b | w | off | cycle (L1, L2)", cmd_led);
-    reg("sleep",  "sleep [s]: everything low power, deep sleep (Z1)", cmd_sleep);
+    reg("identity", "identity registers of the four I2C parts (I3)", cmd_ids);
+    reg("i2c",    "i2c read <addr> <reg> [n] | i2c write <addr> <reg> <bytes> (hex) | i2c stress (I4)", cmd_i2c);
+    reg("charger", "charger: status | watchdog off | current <mA> | on | off (C1, C3)", cmd_chg);
+    reg("gauge",  "fuel gauge: status | quickstart | alert <mV> | clear (B1 to B3)", cmd_gauge);
+    reg("temperature", "temperature: read | alert | restore (S4, S5)", cmd_temp);
+    reg("accelerometer", "accelerometer: read | selftest (S1, S2)", cmd_accel);
+    reg("panel",  "e-paper panel: power on|off | test | fill <pattern> (P7, E2 to E4)", cmd_epd);
+    reg("led",    "headlights: red | green | blue | white | off | cycle (L1, L2)", cmd_led);
+    reg("sleep",  "sleep [seconds]: everything low power, deep sleep (Z1)", cmd_sleep);
     reg("edges",  "edges [clear]: edge counts on IO0 IO1 IO2 IO4 IO9", cmd_edges);
-    reg("uart",   "uart tx | rx: test UART0 on TP9 / TP10 (U4)", cmd_uart);
+    reg("uart",   "uart send | receive: test UART0 on TP9 / TP10 (U4)", cmd_uart);
 
     printf("\nmunink rev A bring-up. 'help' lists commands.\nrevA> ");
     char line[160];

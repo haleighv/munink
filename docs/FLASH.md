@@ -16,7 +16,7 @@ everything planned, including secure boot.
 | 0x010000 | 4 KB | partition table | | this layout | `idf.py flash` |
 | 0x011000 | 24 KB | `nvs` | data / nvs | settings and slow-changing state | the app |
 | 0x017000 | 8 KB | `otadata` | data / ota | which app slot boots, rollback state | bootloader, app |
-| 0x019000 | 12 KB | `fctry` | data / nvs, read-only | per-unit factory data | `scripts/provision.sh` only |
+| 0x019000 | 12 KB | `factory` | data / nvs, read-only | per-unit factory data | `scripts/provision.sh` only |
 | 0x01C000 | 16 KB | (free) | | slack | |
 | 0x020000 | 1.75 MB | `ota_0` | app / ota_0 | firmware slot A | `idf.py flash`, OTA |
 | 0x1E0000 | 1.75 MB | `ota_1` | app / ota_1 | firmware slot B | OTA |
@@ -30,7 +30,7 @@ Why these numbers:
   bootloader has 64 KB and can grow without moving anything.
 - **App slots 1.75 MB.** The app is 1.27 MB today (28% free). The build
   warns at 90% (`scripts/build_xiao.sh`) and fails if it doesn't fit.
-- **`fctry` separate from `nvs`.** `app_main.c` erases `nvs` if it can't
+- **`factory` separate from `nvs`.** `app_main.c` erases `nvs` if it can't
   init it. Keeping factory data in its own read-only partition means a
   corrupt settings store can never take the API key or passwords with it.
 - **No factory app.** Recovery is the ROM bootloader over USB, which
@@ -60,16 +60,21 @@ Rules:
   (`CONFIG_ESP_WIFI_NVS_ENABLED=n`, and `WIFI_STORAGE_RAM`), so the
   password exists once, and a factory reset (`config clear all`) really
   removes it.
-- **Factory reset erases `nvs` only.** `fctry` survives it.
+- **Factory reset erases `nvs` only.** `factory` survives it.
 
-## Factory data (`fctry`, read-only)
+## Factory data (`factory`, read-only)
 
 Written once per unit over USB by `scripts/provision.sh`. The partition is
 flagged `readonly`, so the app can't change it, even by a bug.
 
+Until 2026-12-31 the partition and its NVS namespace were called `fctry`.
+The offset and size didn't change, so flashing new firmware (which writes
+the new partition table) keeps the data, and the firmware still reads the
+old namespace. Units don't need provisioning again.
+
 | Key | Holds | Used by |
 |---|---|---|
-| `board` | `proto` or `revA` | boot check against `CONFIG_MUNINK_BOARD`, `sys info` |
+| `board` | `proto` or `revA` | boot check against `CONFIG_MUNINK_BOARD`, `system info` |
 | `api_key` | this unit's 511.org token | default API key (see below) |
 | `setup_pw` | password for the setup access point | planned: WPA2 on the setup AP |
 | `cli_pw` | password for `unlock` | CLI diagnostics |
@@ -103,7 +108,7 @@ cd firmware
 Each firmware build is for one board (`CONFIG_MUNINK_BOARD` in
 menuconfig: `proto` today, `revA` once its board port exists). At boot the
 firmware compares that to the unit's `board` key and logs an error on a
-mismatch; `sys info` shows both. No hardware change is needed, so this
+mismatch; `system info` shows both. No hardware change is needed, so this
 works on the prototype and on rev A as built. Planned: OTA refuses an
 image built for a different board.
 
@@ -115,7 +120,7 @@ image built for a different board.
   working) confirms it (`task_transit.c`). If it crashes or resets first,
   the bootloader rolls back to the old slot
   (`CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`).
-- `sys info` shows the running slot and its state.
+- `system info` shows the running slot and its state.
 - Still to build: the download itself (`esp_https_ota`), where updates come
   from, and signature checks (see the security plan).
 
@@ -126,18 +131,18 @@ host and back, over USB. Close the monitor first.
 
 | Command | Does |
 |---|---|
-| `unit_data.sh backup` | Reads `nvs` and `fctry` into `firmware/factory/backups/<mac>/<date>-<time>/` and prints every key |
+| `unit_data.sh backup` | Reads `nvs` and `factory` into `firmware/factory/backups/<mac>/<date>-<time>/` and prints every key |
 | `unit_data.sh show [mac]` | Prints the newest backup, or a unit's |
 | `unit_data.sh restore` | Writes this unit's latest backup back: settings and factory data |
-| `unit_data.sh restore --from <mac>` | Copies another unit's settings (Wi-Fi, stop, API key) to this one. Factory data stays, unless `--fctry` |
+| `unit_data.sh restore --from <mac>` | Copies another unit's settings (Wi-Fi, stop, API key) to this one. Factory data stays, unless `--factory` |
 | `unit_data.sh restore --settings <file>` | Writes a settings file you wrote by hand: sets up a unit without the setup portal |
 
 A backup folder holds:
 
 - `settings.csv`: every key in `nvs` (Wi-Fi SSID and password, API key,
   stop code, serial)
-- `fctry.csv`: board, factory API key, setup and unlock passwords
-- `nvs.bin`, `fctry.bin`: the raw partitions, as read
+- `factory.csv`: board, factory API key, setup and unlock passwords
+- `nvs.bin`, `factory.bin`: the raw partitions, as read
 - `unit.txt`: MAC and date
 
 Everything is plain text, secrets included. It lives under
@@ -180,7 +185,7 @@ over an unlocked console instead.
 - Global variables aren't in the dump (`CONFIG_ESP_COREDUMP_CAPTURE_DRAM`
   is off: it wouldn't fit in 128 KB). Stack variables are.
 - The boot after a crash logs `last reset: panic, core dump saved`.
-  `sys info` shows the last reset reason any time.
+  `system info` shows the last reset reason any time.
 
 ### On the unit
 
@@ -231,7 +236,7 @@ Close the monitor first (it holds the port).
 
 ### Testing it
 
-Dev builds have `sys crash <type>`. The row isn't compiled into a release.
+Dev builds have `system crash <type>`. The row isn't compiled into a release.
 
 | Type | What happens | Expect (reason wording is ESP-IDF's) |
 |---|---|---|
@@ -298,7 +303,7 @@ them.
 
 | Level | Who | Gets |
 |---|---|---|
-| user | a locked unit (release builds, or once secure boot is on) | `sys info`, `bus`, `wifi`, `config` (show only), `setup`, `shutdown`, `unlock` |
+| user | a locked unit (release builds, or once secure boot is on) | `system info`, `bus`, `wifi`, `config` (show only), `setup`, `shutdown`, `unlock` |
 | diag | after `unlock <cli_pw>` | logs, core dump, partitions, factory data (secrets as set/not set), sensors, display tests, `config set` |
 | dev | dev builds | everything |
 
@@ -318,12 +323,12 @@ incompatible. Once per unit, from `firmware/`:
 3. If the unit had no factory data: quit the monitor (`Ctrl+]`), then
    `./scripts/provision.sh proto --api-key <token>` (or `revA`).
 4. Reset in the monitor and check: the boot log says
-   `fctry: board proto, api key set`, and `sys info`, `flash part` and
-   `flash fctry` look right.
+   `factory: board proto, api key set`, and `system info`, `flash partitions` and
+   `flash factory` look right.
 
 Notes from moving the prototype (2026-12-28):
 
 - The USB console drops and reconnects on every reset, so the monitor
-  misses the first boot lines. `sys info` shows the same facts.
+  misses the first boot lines. `system info` shows the same facts.
 - esptool prints the C6's 8-byte 802.15.4 address as `MAC:`. The Wi-Fi MAC
   is `BASE MAC:`, which is what `provision.sh` records.

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Write a unit's factory data (the read-only "fctry" partition) over USB.
+# Write a unit's factory data (the read-only "factory" partition) over USB.
 # Run once per unit; "idf.py flash" and OTA updates leave it alone, but
 # "idf.py erase-flash" wipes it.
 #
@@ -19,7 +19,7 @@ cd "$(dirname "$0")/.."
 source scripts/idf_env.sh
 
 PART_OFFSET=0x10000      # CONFIG_PARTITION_TABLE_OFFSET
-FCTRY_SIZE=0x3000        # partitions.csv
+FACTORY_SIZE=0x3000        # partitions.csv
 
 usage() { sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
 
@@ -64,19 +64,19 @@ trap 'rm -rf "$work"' EXIT
 # NVS CSV: key,type,encoding,value. The namespace row comes first.
 {
     echo "key,type,encoding,value"
-    echo "fctry,namespace,,"
+    echo "factory,namespace,,"
     echo "board,data,string,$board"
     [[ -z "$api_key" ]] || echo "api_key,data,string,$api_key"
     echo "setup_pw,data,string,$setup_pw"
     echo "cli_pw,data,string,$cli_pw"
-} > "$work/fctry.csv"
+} > "$work/factory.csv"
 
 echo "building the factory image for board $board..."
-python -m esp_idf_nvs_partition_gen generate "$work/fctry.csv" "$work/fctry.bin" "$FCTRY_SIZE" >/dev/null
+python -m esp_idf_nvs_partition_gen generate "$work/factory.csv" "$work/factory.bin" "$FACTORY_SIZE" >/dev/null
 
 if (( dry_run )); then
-    sed -E 's/^(api_key|setup_pw|cli_pw),data,string,.*/\1,data,string,(hidden)/' "$work/fctry.csv"
-    echo "image: $(wc -c < "$work/fctry.bin") bytes (not flashed)"
+    sed -E 's/^(api_key|setup_pw|cli_pw),data,string,.*/\1,data,string,(hidden)/' "$work/factory.csv"
+    echo "image: $(wc -c < "$work/factory.bin") bytes (not flashed)"
     exit 0
 fi
 
@@ -96,10 +96,10 @@ mac="$(echo "$esp_out" | awk '/^BASE MAC:/ {print $3; exit}')"
 [[ -n "$mac" ]] || mac="$(echo "$esp_out" | awk '/^MAC:/ {print $2; exit}')"
 echo "unit ${mac:-unknown MAC}, board $board"
 
-# fctry is flagged read-only for the app, so the host tool needs the override
+# The factory partition is flagged read-only for the app, so the host tool needs the override
 python "$IDF_PATH/components/partition_table/parttool.py" ${port_args[@]+"${port_args[@]}"} \
     --partition-table-offset "$PART_OFFSET" \
-    write_partition --partition-name fctry --input "$work/fctry.bin" --ignore-readonly
+    write_partition --partition-name factory --input "$work/factory.bin" --ignore-readonly
 
 mkdir -p factory
 [[ -f factory/units.csv ]] || echo "date,mac,board,api_key,setup_pw,cli_pw" > factory/units.csv

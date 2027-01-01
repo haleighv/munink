@@ -151,13 +151,13 @@ The three LED lines each drive both headlights, and the LEDs are common anode (G
 | ID | Test | How | T0 | T1 | T2 | Pass |
 |---|---|---|---|---|---|---|
 | F1 | Flash erase and program | A: `flash.sh --erase` with the revA build | x | x | | Verifies |
-| F2 | Partition table | A: `flash part` | x | x | | Matches [FLASH.md](FLASH.md) |
-| F3 | Provision | A: `provision.sh --board revA` | x | x | | Writes `fctry`, adds the unit to `units.csv` |
-| F4 | Factory data | A: `flash fctry`, boot log | x | x | x | Board `revA`, all keys set, no board mismatch |
+| F2 | Partition table | A: `flash partitions` | x | x | | Matches [FLASH.md](FLASH.md) |
+| F3 | Provision | A: `provision.sh --board revA` | x | x | | Writes `factory`, adds the unit to `units.csv` |
+| F4 | Factory data | A: `flash factory`, boot log | x | x | x | Board `revA`, all keys set, no board mismatch |
 | F5 | Settings survive reset | A: set a config value, reset, read it | x | x | | Same value |
-| F6 | Factory reset | I: setup reset path | x | | x | Wi-Fi and stop cleared, `fctry` intact |
-| F7 | Core dump path | A: dev-only `sys crash`, then `flash coredump` | x | | | Dump found and decodes on the host |
-| F8 | Release lock | A: release build, `sys info` | | | x | CLI at user level, `unlock` works |
+| F6 | Factory reset | I: setup reset path | x | | x | Wi-Fi and stop cleared, `factory` intact |
+| F7 | Core dump path | A: dev-only `system crash`, then `flash coredump` | x | | | Dump found and decodes on the host |
+| F8 | Release lock | A: release build, `system info` | | | x | CLI at user level, `unlock` works |
 
 ### Z: Sleep and wake
 
@@ -289,7 +289,7 @@ What has to exist before T1 can run. The proto drivers (ADXL362) don't carry ove
 - **Drivers:** BQ25180, MAX17048, LIS2DW12, TMP1075. Each with an ID read and a self-test hook.
 - **`test` CLI group (diag level):** one command per test ID (`test i2`, `test s2`, ...), and `test all` that runs the automated and interactive tests in order and prints one PASS or FAIL line each, then a summary line.
 - **`scripts/test_unit.sh`:** runs `test all` over USB, saves the log to `firmware/factory/logs/<mac>.txt` (gitignored) and adds the result to the unit's row in `units.csv`.
-- **Dev-only `sys crash`** for F7.
+- **Dev-only `system crash`** for F7.
 
 ## Per-board record
 

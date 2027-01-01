@@ -23,6 +23,10 @@
 
 #include "adxl362.h"
 #include "lis2dw12.h"
+#include "bq25180.h"
+#include "max17048.h"
+#include "tmp1075.h"
+#include "headlight.h"
 #include <stdbool.h>
 #include "esp_err.h"
 #include "hal_accel.h"
@@ -64,6 +68,7 @@
 #define PIN_LED_R           14
 #define PIN_LED_G           15
 #define PIN_LED_B           5
+#define HEADLIGHT_PWM_HZ    5000    /* above flicker, fine for 10-bit LEDC */
 
 /* Turning the panel on from USB alone browns out rev A (the load switch's
  * inrush is more than the charger's input can cover). Only power it when
@@ -133,5 +138,33 @@ bool board_epd_power(bool on);
 /* Battery voltage from the fuel gauge in mV, or -1 (no gauge, or the
  * prototype) */
 int32_t board_battery_mv(void);
+
+/* Rev A power and sensor parts, or NULL if the part didn't answer at boot
+ * or the board doesn't have it (the prototype has none of these). The
+ * CLI task and the power code use them; neither runs at the same time as
+ * the other, so there's no lock. */
+bq25180_s   *board_charger(void);
+max17048_s  *board_gauge(void);
+tmp1075_s   *board_temperature(void);
+
+/* The RGB headlights (both share the three lines). NULL on the prototype.
+ * Owned by the LED task: go through task_led.h rather than calling the
+ * driver from elsewhere. */
+headlight_s *board_headlight(void);
+
+/* Battery summary for "system info" and the display: each field is -1 when
+ * unknown. charging: 0 no, 1 yes, 2 done. */
+typedef struct {
+    int32_t mv;
+    int32_t percent;
+    int32_t charging;
+    int32_t usb;            /* 1 when USB power is good */
+    int32_t board_mc;       /* board temperature, milli-degrees C */
+} board_battery_s;
+void board_battery(board_battery_s *out);
+
+/* Quiet the rev A parts before deep sleep: headlights off, temperature
+ * sensor shut down. Safe to call on the prototype (does nothing). */
+void board_prepare_sleep(void);
 
 #endif /* BOARD_H */

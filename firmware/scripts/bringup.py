@@ -249,11 +249,11 @@ def stage1(b, a):
 
     b.run("pins")
     b.run("scan")
-    b.run("ids")
-    b.run("i2cstress", timeout=20)
+    b.run("identity")
+    b.run("i2c stress", timeout=20)
 
-    b.cmd("chg wdoff")
-    chg = b.kv("chg", "CHG")
+    b.cmd("charger watchdog off")
+    chg = b.kv("charger", "CHG")
     if chg:
         ok = chg.get("pg") == "1"
         rec("C1", "PASS" if ok else "FAIL",
@@ -261,11 +261,11 @@ def stage1(b, a):
             f"stat1={chg.get('stat1')} flag0={chg.get('flag0')}, watchdog off={chg.get('wd_off')}")
         rec("C2", "INFO", "NTC: check TS bits in stat1 against the datasheet (not decoded)")
 
-    b.run("temp")
-    b.run("temp alert")
-    b.run("temp restore")
-    b.run("accel")
-    b.run("accel st", timeout=15)
+    b.run("temperature")
+    b.run("temperature alert")
+    b.run("temperature restore")
+    b.run("accelerometer")
+    b.run("accelerometer selftest", timeout=15)
 
     rec("P7", "INFO", "panel switch is tested in stage 2, with the battery: on USB alone, "
                       "rev A browns out when the panel supply turns on")
@@ -285,18 +285,18 @@ def panel_switch(b, tid, note):
     can dip 3V3 and reset the chip; if the board drops off USB, reconnect
     and report why it reset."""
     try:
-        b.cmd("epd pwr on", timeout=3)
+        b.cmd("panel power on", timeout=3)
     except (TimeoutError, serial.SerialException, OSError):
         print(c(RED, "  the board dropped off USB when the panel supply turned on"))
         b.reconnect()
         r = int(b.kv("info", "INFO").get("reset", -1))
         rec(tid, "FAIL", f"board reset at panel power-on ({note}): reset reason {r} "
                          f"({RST_NAMES.get(r, '?')}). See 07-epaper.md, Risks: CT capacitor on U8")
-        b.cmd("chg wdoff")
+        b.cmd("charger watchdog off")
         return False
     rec(tid + "r", "PASS", f"board stayed up at panel power-on ({note})")
     measure(tid, "Panel switch on: TP5", 3.2, 3.4, "V")
-    b.cmd("epd pwr off")
+    b.cmd("panel power off")
     measure("E8" if tid == "P7" else tid + "o", "Panel switch off: TP5", 0, 0.1, "V")
     return True
 
@@ -375,12 +375,12 @@ def uart_test(b):
         rec("U4", "SKIP", f"couldn't open {p}: {e}")
         return
     u.reset_input_buffer()
-    b.cmd("uart tx")
+    b.cmd("uart send")
     got = u.read(64).decode(errors="replace")
     rec("U4a", "PASS" if "munink-uart-ok" in got else "FAIL", f"board TX on TP9: read {got.strip()!r}")
     u.write(b"hello-tp10\r\n")
     time.sleep(0.2)
-    rx = b.kv("uart rx", "UART").get("rx", "")
+    rx = b.kv("uart receive", "UART").get("rx", "")
     rec("U4b", "PASS" if "hello-tp10" in rx else "FAIL", f"board RX on TP10: got {rx!r}")
     u.close()
 
@@ -393,15 +393,15 @@ def stage2(b, a):
         return False
     enter("Cell plugged in?")
     time.sleep(1.0)
-    b.cmd("chg wdoff")
-    b.cmd("gauge qs")
+    b.cmd("charger watchdog off")
+    b.cmd("gauge quickstart")
     time.sleep(1.5)
     g = b.kv("gauge", "GAUGE")
     mv = int(g.get("mv", 0))
     rec("B1a", "PASS" if 3000 <= mv <= 4300 else "FAIL", f"gauge VCELL {mv} mV (3000 to 4300)")
     # Compare with charging paused: charge current through the cell lead
     # and the meter's own error can add tens of mV otherwise
-    b.cmd("chg off")
+    b.cmd("charger off")
     time.sleep(1.5)
     mv = int(b.kv("gauge", "GAUGE").get("mv", mv))
     v = ask(f"Charging paused. Meter on TP3 VBAT in mV (gauge says {mv}; blank to skip):")
@@ -413,13 +413,13 @@ def stage2(b, a):
             rec("B1", "SKIP", "not a number")
     else:
         rec("B1", "SKIP", "gauge vs meter")
-    b.cmd("chg on")
+    b.cmd("charger on")
     rec("B2", "INFO", f"state of charge {g.get('soc', '?')} %")
 
     ichg = min(300, a.cell_mah // 2) if a.cell_mah else 100
-    b.cmd(f"chg ichg {ichg}")
+    b.cmd(f"charger current {ichg}")
     time.sleep(1.0)
-    chg = b.kv("chg", "CHG")
+    chg = b.kv("charger", "CHG")
     state = chg.get("chg", "?")
     names = {"0": "not charging", "1": "constant current", "2": "constant voltage", "3": "done"}
     rec("C3", "PASS" if state in ("1", "2", "3") else "FAIL",
@@ -427,7 +427,7 @@ def stage2(b, a):
     measure("C3i", f"Current into the cell (meter in the battery lead), expect about {ichg}",
             round(ichg * 0.8), round(ichg * 1.2), "mA")
 
-    b.run(f"gauge valrt {mv + 200}", timeout=5)
+    b.run(f"gauge alert {mv + 200}", timeout=5)
     b.run("gauge clear")
 
     # Runs on battery, and the charger sees the plug
@@ -449,7 +449,7 @@ def stage2(b, a):
     rec("C4", "PASS" if n >= 1 else "INFO",
         f"CHG_INT edges over the unplug and replug: {n}" + ("" if n else " (interrupts may be masked by default)"))
     if panel_switch(b, "P7", "with battery"):
-        b.run("epd test", timeout=15)
+        b.run("panel test", timeout=15)
     return True
 
 
@@ -460,7 +460,7 @@ def stage3(b, a):
     b.close()
     enter("Panel connected and power back on?")
     b.reconnect()
-    b.cmd("chg wdoff")
+    b.cmd("charger watchdog off")
     patterns = [("white", "E4a", "Whole panel white, no specks?"),
                 ("black", "E4b", "Whole panel black, no missing rows or columns?"),
                 ("checker", "E4c", "Even checkerboard, no stuck lines?"),
@@ -469,12 +469,12 @@ def stage3(b, a):
     for pat, tid, q in patterns:
         print(c(DIM, f"  refreshing: {pat}..."))
         try:
-            b.run(f"epd fill {pat}", timeout=20)
+            b.run(f"panel fill {pat}", timeout=20)
         except (TimeoutError, serial.SerialException, OSError):
             b.reconnect()
             r = int(b.kv("info", "INFO").get("reset", -1))
             rec("E3", "FAIL", f"board reset during the {pat} refresh: reason {r} ({RST_NAMES.get(r, '?')})")
-            b.cmd("chg wdoff")
+            b.cmd("charger watchdog off")
             continue
         yesno(tid, q)
     measure("E8b", "TP5 after the refresh (panel switched off)", 0, 0.1, "V")
@@ -490,11 +490,11 @@ def stage4(b, a):
     b.close()
     enter("Harness connected and power back on?")
     b.reconnect()
-    b.cmd("chg wdoff")
-    for col, tid, q in [("r", "L1r", "Both LEDs red, nothing else lit?"),
-                        ("g", "L1g", "Both LEDs green, nothing else lit?"),
-                        ("b", "L1b", "Both LEDs blue, nothing else lit?"),
-                        ("w", "L2w", "Both LEDs white-ish (all three on)?"),
+    b.cmd("charger watchdog off")
+    for col, tid, q in [("red", "L1r", "Both LEDs red, nothing else lit?"),
+                        ("green", "L1g", "Both LEDs green, nothing else lit?"),
+                        ("blue", "L1b", "Both LEDs blue, nothing else lit?"),
+                        ("white", "L2w", "Both LEDs white-ish (all three on)?"),
                         ("off", "L2o", "Both LEDs fully off?")]:
         b.cmd(f"led {col}")
         yesno(tid, q)
@@ -504,9 +504,9 @@ def stage4(b, a):
 def stage5(b, a):
     heading(5, "Buttons", "rear button on J7 if it's wired (SW2 on the board does the same).")
     b.cmd("edges clear")
-    before = b.kv("chg", "CHG")
+    before = b.kv("charger", "CHG")
     enter("Press and hold SW2 (or the rear button) for about 1 s, release, then")
-    after = b.kv("chg", "CHG")
+    after = b.kv("charger", "CHG")
     n = int(b.kv("edges", "EDGE").get("io1", 0))
     rec("C5", "INFO", f"button press: {n} CHG_INT edges; flag0 {before.get('flag0')} -> {after.get('flag0')}, "
                       f"stat1 {before.get('stat1')} -> {after.get('stat1')}")
@@ -519,7 +519,7 @@ def stage5(b, a):
         yesno("C6b", "Board back on (TP2 about 4 V, or the 3V3 rail back)?")
         enter("Plug USB back in, then")
         b.reconnect()
-        b.cmd("chg wdoff")
+        b.cmd("charger watchdog off")
     else:
         rec("C6", "SKIP", "hardware off and on")
     return True

@@ -85,8 +85,13 @@ static esp_err_t sleep_until_motion(uint16_t thresh_mg)
         LOG_E("ext1 wake: %s", esp_err_to_name(err));
         return err;
     }
-    /* Backup: see POWER_CHECK_S */
-    esp_sleep_enable_timer_wakeup((uint64_t)POWER_CHECK_S * 1000000ULL);
+    /* Backup: see POWER_CHECK_S. Charging on USB, wake sooner so the
+     * temperature limits get rechecked (charge.h). */
+    board_battery_s b;
+    board_battery(&b);
+    uint32_t check_s = (b.usb == 1) ? POWER_CHECK_CHARGING_S : POWER_CHECK_S;
+    esp_sleep_enable_timer_wakeup((uint64_t)check_s * 1000000ULL);
+    board_prepare_sleep();
     hold_chip_selects();
 
     LOG_I("deep sleep, wake on motion over %u mg", thresh_mg);

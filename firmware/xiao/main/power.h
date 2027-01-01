@@ -38,6 +38,10 @@ extern "C" {
  * would bring the unit back. This timer re-arms it instead. */
 #define POWER_CHECK_S           (60 * 60)
 
+/* The same while on USB power: the charging temperature limits only run
+ * while awake, so recheck them every 10 minutes */
+#define POWER_CHECK_CHARGING_S  (10 * 60)
+
 /* Log why we booted (cold boot, reset, motion, or the backup timer). Call
  * early in app_main. */
 void power_log_wake(void);

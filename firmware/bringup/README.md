@@ -6,7 +6,7 @@ drives it through the whole test in stages; you can also type the commands
 yourself.
 
 It uses the product's partition table and lands in `ota_0`, so settings
-(`nvs`) and factory data (`fctry`) are left alone. Flash the product
+(`nvs`) and factory data (`factory`) are left alone. Flash the product
 firmware over it when you're done.
 
 ## Run the staged test
@@ -34,11 +34,15 @@ goes to `firmware/factory/bringup/<mac>-<date>-<time>.txt` (gitignored).
 
 ## Commands (type them in any serial terminal)
 
-`info`, `pins`, `scan`, `ids`, `i2cstress`, `i2c rd|wr`, `chg [wdoff|ichg
-<mA>|on|off]`, `gauge [qs|valrt <mV>|clear]`, `temp [alert|restore]`,
-`accel [st]`, `epd pwr on|off`, `epd test`, `epd fill
-white|black|checker|stripes|border`, `led r|g|b|w|off|cycle`, `edges
-[clear]`, `watch <gpio> [s]`, `uart tx|rx`, `sleep [s]`, `help`.
+`info`, `pins`, `scan`, `identity`, `i2c read|write|stress`, `charger
+[watchdog off|current <mA>|on|off]`, `gauge [quickstart|alert <mV>|clear]`,
+`temperature [alert|restore]`, `accelerometer [selftest]`, `panel power
+on|off`, `panel test`, `panel fill white|black|checker|stripes|border`,
+`led red|green|blue|white|off|cycle`, `edges [clear]`, `watch <gpio>
+[seconds]`, `uart send|receive`, `sleep [seconds]`, `help`.
+
+Panel commands need the battery in (above 3.3 V): turning the panel on
+from USB alone browns out rev A. Add `force` to try anyway.
 
 Every test prints a `RESULT <id> <PASS|FAIL|INFO> <details>` line; each
 command ends with `@@END <ret>`.

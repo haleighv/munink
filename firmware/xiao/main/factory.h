@@ -1,14 +1,15 @@
 /*
  * factory.h
  *
- * Per-device factory data, read once at boot from the read-only "fctry"
+ * Per-device factory data, read once at boot from the read-only "factory"
  * NVS partition. scripts/provision.sh writes it over USB; nothing on the
  * device can change it, and a settings reset doesn't touch it.
  *
  * Notes:
- * - Keys (namespace "fctry"): board, api_key, setup_pw, cli_pw. Every key
- *   is optional; a missing one reads as "".
- * - An unprovisioned unit (no fctry image yet) still boots: factory_init()
+ * - Keys (namespace "factory"): board, api_key, setup_pw, cli_pw. Units
+ *   provisioned before the rename used namespace "fctry"; that still reads.
+ *   Every key is optional; a missing one reads as "".
+ * - An unprovisioned unit (no factory image yet) still boots: factory_init()
  *   logs it and every getter returns "".
  * - See docs/FLASH.md for the layout and the provisioning steps.
  *
@@ -25,8 +26,9 @@
 extern "C" {
 #endif
 
-#define FACTORY_PARTITION   "fctry"
-#define FACTORY_NAMESPACE   "fctry"
+#define FACTORY_PARTITION   "factory"
+#define FACTORY_NAMESPACE   "factory"
+#define FACTORY_NAMESPACE_OLD "fctry"   /* before the rename; read-only fallback */
 
 /* Read the partition. Call once from app_main, before settings_init(). */
 void factory_init(void);

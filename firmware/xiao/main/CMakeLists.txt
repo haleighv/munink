@@ -21,12 +21,20 @@ idf_component_register(
          "power.c"
          "task_display.c"
          "task_shake.c"
+         "charge.c"
+         "cli_power.c"
          "../../lib/drivers/adxl362.c"
          "../../lib/drivers/lis2dw12.c"
+         "../../lib/drivers/bq25180.c"
+         "../../lib/drivers/max17048.c"
+         "../../lib/drivers/tmp1075.c"
+         "../../lib/drivers/headlight.c"
+         "../../lib/charge_policy.c"
          "../../lib/drivers/ssd1680.c"
          "../../port/esp32/esp32_gpio.c"
          "../../port/esp32/esp32_i2c.c"
          "../../port/esp32/esp32_kvs.c"
+         "../../port/esp32/esp32_pwm.c"
          "../../port/esp32/esp32_spi.c"
          "../../port/esp32/esp32_time.c"
          "../../lib/cli.c"
@@ -44,6 +52,7 @@ idf_component_register(
     INCLUDE_DIRS "." "../../lib" "../../lib/hal" "../../lib/drivers" "../../port/esp32"
     REQUIRES esp_driver_gpio
              esp_driver_i2c
+             esp_driver_ledc
              esp_driver_spi
              esp_driver_usb_serial_jtag
              esp_wifi

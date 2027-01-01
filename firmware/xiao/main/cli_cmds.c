@@ -16,6 +16,8 @@
  */
 #include "cli_cmds.h"
 #include "board.h"
+#include "charge.h"
+#include "cli_power.h"
 #include "crash.h"
 #include "factory.h"
 #include "mode.h"
@@ -119,6 +121,42 @@ static cli_status_t cmd_led(cli_s *cli, int argc, char **argv)
 {
     led_mode_t mode;
     uint16_t   period = 0;
+
+    if (argc >= 2 && (strcmp(argv[1], "color") == 0 || strcmp(argv[1], "brightness") == 0)) {
+        if (!led_has_color()) {
+            cli_printf(cli, "this board's LED has no color or brightness\r\n");
+            return CLI_OK;
+        }
+        char *end;
+        if (strcmp(argv[1], "brightness") == 0) {
+            unsigned long pct = (argc == 3) ? strtoul(argv[2], &end, 10) : 101;
+            if (argc != 3 || *end != '\0' || pct > 100) {
+                return CLI_ERR_ARGS;
+            }
+            (void)led_set_brightness((uint8_t)pct);
+            return CLI_OK;
+        }
+        headlight_rgb_s c;
+        if (argc == 3) {
+            if (headlight_color_by_name(argv[2], &c) != 0) {
+                cli_printf(cli, "colors: off white red green blue amber yellow cyan magenta, or r g b\r\n");
+                return CLI_OK;
+            }
+        } else if (argc == 5) {
+            unsigned long v[3];
+            for (int i = 0; i < 3; i++) {
+                v[i] = strtoul(argv[2 + i], &end, 10);
+                if (*end != '\0' || v[i] > 255) {
+                    return CLI_ERR_ARGS;
+                }
+            }
+            c = (headlight_rgb_s){ (uint8_t)v[0], (uint8_t)v[1], (uint8_t)v[2] };
+        } else {
+            return CLI_ERR_ARGS;
+        }
+        (void)led_set_color(c);
+        return CLI_OK;
+    }
 
     if (argc < 2 || argc > 3 || !led_mode_from_str(argv[1], &mode)) {
         return CLI_ERR_ARGS;
@@ -240,7 +278,7 @@ static cli_status_t cmd_log(cli_s *cli, int argc, char **argv)
     return CLI_OK;
 }
 
-/* "accel" turns measurement on and prints one sample; flat on the bench
+/* "accelerometer" turns measurement on and prints one sample; flat on the bench
  * that's about x 0, y 0, z +1000 mg. The accelerometer is only touched
  * from this task (and app_main before the tasks start), so no lock. */
 static cli_status_t cmd_accel(cli_s *cli, int argc, char **argv)
@@ -269,7 +307,23 @@ static cli_status_t cmd_accel(cli_s *cli, int argc, char **argv)
         if (err == 0) {
             cli_printf(cli, "status 0x%02x, wake_up_src 0x%02x%s\r\n", st, wu, (wu & 0x08) ? ", motion" : "");
         }
-    } else if (lis != NULL && argc == 2 && strcmp(argv[1], "st") == 0) {
+    } else if (lis != NULL && argc == 2 && strcmp(argv[1], "temperature") == 0) {
+        int32_t mc;
+        err = lis2dw12_read_temperature_mc(lis, &mc);
+        if (err == 0) {
+            cli_printf(cli, "accelerometer die %ld.%01ld C (rough: +/- a few degrees)\r\n",
+                       (long)(mc / 1000), (long)(labs(mc) % 1000 / 100));
+        }
+    } else if (lis != NULL && argc == 2 && strcmp(argv[1], "events") == 0) {
+        lis2dw12_events_s ev;
+        err = lis2dw12_read_events(lis, &ev);
+        if (err == 0) {
+            cli_printf(cli, "wake %s (axes 0x%x), free fall %s, %s, tap %s%s, orientation 0x%02x%s\r\n",
+                       ev.wake_up ? "yes" : "no", ev.wake_axes, ev.free_fall ? "yes" : "no",
+                       ev.sleep ? "still" : "moving", ev.double_tap ? "double" : ev.single_tap ? "single" : "none",
+                       ev.tap_negative ? " (negative)" : "", ev.orientation, ev.orientation_change ? " (changed)" : "");
+        }
+    } else if (lis != NULL && argc == 2 && strcmp(argv[1], "selftest") == 0) {
         int16_t d[3];
         err = lis2dw12_self_test(lis, d);
         if (err == 0) {
@@ -314,7 +368,7 @@ static cli_status_t cmd_accel(cli_s *cli, int argc, char **argv)
     }
 
     if (err != 0) {
-        cli_printf(cli, "accel: %s\r\n", strerror((int)-err));
+        cli_printf(cli, "accelerometer: %s\r\n", strerror((int)-err));
     }
     return CLI_OK;
 }
@@ -474,9 +528,15 @@ static cli_status_t cmd_info(cli_s *cli, int argc, char **argv)
                (fb[0] != '\0' && strcmp(fb, BOARD_ID) != 0) ? "  MISMATCH" : "");
     cli_printf(cli, "%-10s %s\r\n", "serial", c.serial);
     cli_printf(cli, "%-10s %s\r\n", "reset", crash_reset_reason());
-    int32_t mv = board_battery_mv();
-    if (mv >= 0) {
-        cli_printf(cli, "%-10s %ld mV\r\n", "battery", (long)mv);
+    board_battery_s b;
+    board_battery(&b);
+    if (b.mv >= 0) {
+        static const char *const chg[] = { "not charging", "charging", "charged" };
+        cli_printf(cli, "%-10s %ld mV, %ld %%, %s, %s\r\n", "battery", (long)b.mv, (long)b.percent,
+                   (b.usb == 1) ? "usb in" : "on battery", (b.charging >= 0 && b.charging <= 2) ? chg[b.charging] : "?");
+    }
+    if (b.board_mc != -1) {
+        cli_printf(cli, "%-10s %ld.%01ld C\r\n", "board", (long)(b.board_mc / 1000), (long)(labs(b.board_mc) % 1000 / 100));
     }
 
     const esp_partition_t *run = esp_ota_get_running_partition();
@@ -561,7 +621,7 @@ static cli_status_t cmd_coredump(cli_s *cli, int argc, char **argv)
 }
 
 #if !CONFIG_MUNINK_RELEASE
-/* "sys crash <type>": crash on purpose to test the core dump path.
+/* "system crash <type>": crash on purpose to test the core dump path.
  * Dev builds only; the row isn't even compiled into a release. */
 static cli_status_t cmd_crash(cli_s *cli, int argc, char **argv)
 {
@@ -584,7 +644,7 @@ static cli_status_t cmd_crash(cli_s *cli, int argc, char **argv)
 #endif
 
 /* Secrets print as set/not set, never the value */
-static cli_status_t cmd_fctry(cli_s *cli, int argc, char **argv)
+static cli_status_t cmd_factory(cli_s *cli, int argc, char **argv)
 {
     (void)argc;
     (void)argv;
@@ -669,37 +729,46 @@ cli_level_t cli_cmds_start_level(void)
 /* Any order works ("?" sorts its output); kept alphabetical to read easily */
 static const cli_cmd_s sys_rows[] = {
 #if !CONFIG_MUNINK_RELEASE
-    CLI_CMD("crash",   "sys crash <type>",                    "crash on purpose (no type: list)",  cmd_crash,   V),
+    CLI_CMD("crash",   "system crash <type>",                    "crash on purpose (no type: list)",  cmd_crash,   V),
 #endif
-    CLI_CMD("heap",    "sys heap",                            "heap free now and lowest",         cmd_heap,    D),
-    CLI_CMD("info",    "sys info",                            "firmware, board, slot, security",  cmd_info,    U),
-    CLI_CMD("log",     "sys log [none|error|warn|info|debug]", "show or set the log level",        cmd_log,     D),
-    CLI_CMD("reset",   "sys reset",                           "software reset",                   cmd_reset,   U),
-    CLI_CMD("tasks",   "sys tasks",                           "task state, priority, stack free", cmd_tasks,   D),
-    CLI_CMD("uptime",  "sys uptime",                          "time since boot",                  cmd_uptime,  U),
-    CLI_CMD("version", "sys version",                         "git version, IDF version, build time", cmd_version, U),
+    CLI_CMD("heap",    "system heap",                            "heap free now and lowest",         cmd_heap,    D),
+    CLI_CMD("info",    "system info",                            "firmware, board, slot, security",  cmd_info,    U),
+    CLI_CMD("log",     "system log [none|error|warn|info|debug]", "show or set the log level",        cmd_log,     D),
+    CLI_CMD("reset",   "system reset",                           "software reset",                   cmd_reset,   U),
+    CLI_CMD("tasks",   "system tasks",                           "task state, priority, stack free", cmd_tasks,   D),
+    CLI_CMD("uptime",  "system uptime",                          "time since boot",                  cmd_uptime,  U),
+    CLI_CMD("version", "system version",                         "git version, IDF version, build time", cmd_version, U),
 };
 static const cli_table_s sys_table = CLI_TABLE(sys_rows);
 
 static const cli_cmd_s flash_rows[] = {
     CLI_CMD("coredump", "flash coredump [erase]", "last crash summary, or clear it", cmd_coredump, D),
-    CLI_CMD("fctry",    "flash fctry",            "factory data (secrets as set/not set)", cmd_fctry, D),
-    CLI_CMD("part",     "flash part",             "partition table",                 cmd_part,     D),
+    CLI_CMD("factory",  "flash factory",          "factory data (secrets as set/not set)", cmd_factory, D),
+    CLI_CMD("partitions", "flash partitions",     "partition table",                 cmd_part,     D),
 };
 static const cli_table_s flash_table = CLI_TABLE(flash_rows);
 
 static const cli_cmd_s root_rows[] = {
-    CLI_CMD("accel",    "accel [id|status|stop|st]", "one x/y/z sample, chip info, self-test",  cmd_accel,    D),
+    CLI_CMD("accelerometer", "accelerometer [id|status|stop|selftest|temperature|events]", "one x/y/z sample, chip info, self-test", cmd_accel, D),
     CLI_CMD("bus",      "bus [fetch]",              "next arrivals, or fetch new ones", cmd_bus,     U),
+#if CONFIG_MUNINK_REVA
+    CLI_CMD("charger",  "charger [on|off|current <mA>|limit <mA>|registers|ship]", "charge state, limits, faults", cmd_charger, D),
+#endif
     CLI_CMD("config",   "config [set <key> <value> | clear <key|all>]", "show or change settings", cmd_config, U),
-    CLI_CMD("disp",     "disp <bus|clear|test|splash>", "redraw the e-paper",          cmd_disp,     D),
+    CLI_CMD("display",  "display <bus|clear|test|splash>", "redraw the e-paper",       cmd_disp,     D),
     CLI_GROUP("flash",  "partitions, core dump, factory data", &flash_table, NULL,     D),
-    CLI_CMD("led",      "led <on|off|blink> [ms]",  "user LED mode",                   cmd_led,      D),
+#if CONFIG_MUNINK_REVA
+    CLI_CMD("gauge",    "gauge [quickstart|clear|registers]", "battery voltage, charge %, rate", cmd_gauge, D),
+#endif
+    CLI_CMD("led",      "led <on|off|blink> [ms] | color <name|r g b> | brightness <%>", "status light", cmd_led, D),
     CLI_CMD("lock",     "lock",                     "back to the user level",          cmd_lock,     D),
     CLI_CMD("setup",    "setup",                    "restart into Wi-Fi setup mode",   cmd_setup,    U),
     CLI_CMD("shutdown", "shutdown",                 "off until shaken, shows an off screen", cmd_shutdown, U),
     CLI_CMD("sleep",    "sleep",                    "deep sleep until motion",         cmd_sleep,    D),
-    CLI_GROUP("sys",    "system info and control", &sys_table, NULL,                   U),
+    CLI_GROUP("system", "system info and control", &sys_table, NULL,                   U),
+#if CONFIG_MUNINK_REVA
+    CLI_CMD("temperature", "temperature",           "board temperature and charge zone", cmd_temperature, D),
+#endif
     CLI_CMD("unlock",   "unlock <password>",        "open diagnostics",                cmd_unlock,   U),
     CLI_CMD("wifi",     "wifi",                     "link state, ip, rssi",            cmd_wifi,     U),
 };

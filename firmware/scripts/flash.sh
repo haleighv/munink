@@ -7,7 +7,7 @@
 #   port     default: ESPPORT, else auto-detect
 #
 # Flashes the bootloader, partition table, otadata and the app into ota_0.
-# Settings (nvs) and factory data (fctry) are left alone.
+# Settings (nvs) and factory data (factory) are left alone.
 #
 # --erase wipes the whole chip first (a clean start, or a partition table
 # change: docs/FLASH.md). It backs up settings and factory data first

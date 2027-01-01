@@ -84,6 +84,11 @@ static void show(const uint8_t *frame)
     uint32_t t0 = uptime_ms();
 
     ssd1680_s *epd = board_epd();
+    if (!board_epd_power(true)) {
+        LOG_W("panel not powered: skipping this draw");
+        prev_valid = false;
+        return;
+    }
     int32_t err = ssd1680_power_on(epd);
     if (err == 0) {
         if (full) {
@@ -99,6 +104,7 @@ static void show(const uint8_t *frame)
         }
     }
     (void)ssd1680_sleep(epd);
+    (void)board_epd_power(false);
 
     if (err != 0) {
         LOG_E("draw failed: %s", strerror(-err));

@@ -22,6 +22,7 @@
 /* Survives deep sleep, cleared on power-on and reset */
 static RTC_DATA_ATTR bool off;
 static bool was_off;
+static bool timer_wake;     /* this boot is a backup timer wake, no motion */
 
 bool power_was_off(void)
 {
@@ -40,6 +41,9 @@ void power_log_wake(void)
     uint32_t causes = esp_sleep_get_wakeup_causes();
     if (causes & BIT(ESP_SLEEP_WAKEUP_EXT1)) {
         LOG_I("boot: %s", was_off ? "shaken awake from shutdown" : "woke on motion");
+    } else if (causes & BIT(ESP_SLEEP_WAKEUP_TIMER)) {
+        timer_wake = true;
+        LOG_I("boot: backup timer, re-arming the accelerometer");
     } else {
         LOG_I("boot: woke from deep sleep, causes 0x%lx", (unsigned long)causes);
     }
@@ -50,8 +54,14 @@ void power_log_wake(void)
  * spi_bus_init() releases them on the next boot. */
 static void hold_chip_selects(void)
 {
+#ifdef PIN_ACCEL_CS
     gpio_hold_en(PIN_EPD_CS);
     gpio_hold_en(PIN_ACCEL_CS);
+#else
+    /* Rev A: the panel is unpowered in sleep, and a CS held high would
+     * back-power it. Switch it off and let every line float. */
+    (void)board_epd_power(false);
+#endif
 }
 
 /* Arm wake-on-motion at thresh_mg, enable the INT1 wake, deep sleep */
@@ -75,6 +85,8 @@ static esp_err_t sleep_until_motion(uint16_t thresh_mg)
         LOG_E("ext1 wake: %s", esp_err_to_name(err));
         return err;
     }
+    /* Backup: see POWER_CHECK_S */
+    esp_sleep_enable_timer_wakeup((uint64_t)POWER_CHECK_S * 1000000ULL);
     hold_chip_selects();
 
     LOG_I("deep sleep, wake on motion over %u mg", thresh_mg);
@@ -94,4 +106,15 @@ esp_err_t power_shutdown(void)
     esp_err_t err = sleep_until_motion(POWER_SHAKE_THRESH_MG);
     off = false;        /* only reached if arming failed */
     return err;
+}
+
+void power_check_wake(void)
+{
+    if (!timer_wake) {
+        return;
+    }
+    /* Back to sleep in the mode it was in. Only returns if arming failed. */
+    esp_err_t err = was_off ? power_shutdown() : power_deep_sleep();
+    LOG_W("re-arm failed (%s): booting normally", esp_err_to_name(err));
+    timer_wake = false;
 }

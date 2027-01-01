@@ -52,6 +52,9 @@ void app_main(void)
         LOG_E("board init failed: %s", esp_err_to_name(err));
     }
 
+    /* A backup timer wake re-arms the accelerometer and sleeps again */
+    power_check_wake();
+
     settings_init(board_kvs());
     mode_init();                        /* normal, or setup if settings are missing */
 

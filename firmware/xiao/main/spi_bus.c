@@ -19,6 +19,7 @@ void spi_bus_init(void)
     /* power_deep_sleep() holds both chip selects high through sleep.
      * A held pad ignores new settings, so release them first. */
     gpio_hold_dis(PIN_EPD_CS);
+#ifdef PIN_ACCEL_CS
     gpio_hold_dis(PIN_ACCEL_CS);
 
     /* Accelerometer not attached yet: hold its CS high so it stays off
@@ -29,6 +30,7 @@ void spi_bus_init(void)
     };
     ESP_ERROR_CHECK(gpio_config(&cs));
     gpio_set_level(PIN_ACCEL_CS, 1);
+#endif
 
     spi_bus_config_t bus = {
         .sclk_io_num     = PIN_SPI_SCK,

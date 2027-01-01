@@ -22,8 +22,10 @@ idf_component_register(
          "task_display.c"
          "task_shake.c"
          "../../lib/drivers/adxl362.c"
+         "../../lib/drivers/lis2dw12.c"
          "../../lib/drivers/ssd1680.c"
          "../../port/esp32/esp32_gpio.c"
+         "../../port/esp32/esp32_i2c.c"
          "../../port/esp32/esp32_kvs.c"
          "../../port/esp32/esp32_spi.c"
          "../../port/esp32/esp32_time.c"
@@ -41,6 +43,7 @@ idf_component_register(
          "../../lib/fonts/digits72.c"
     INCLUDE_DIRS "." "../../lib" "../../lib/hal" "../../lib/drivers" "../../port/esp32"
     REQUIRES esp_driver_gpio
+             esp_driver_i2c
              esp_driver_spi
              esp_driver_usb_serial_jtag
              esp_wifi

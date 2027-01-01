@@ -32,8 +32,22 @@ extern "C" {
  * pick-up-and-shake; bumps and door slams stay under it. */
 #define POWER_SHAKE_THRESH_MG   800
 
-/* Log why we booted (cold boot, reset, or motion). Call early in app_main. */
+/* Backup wake from deep sleep, in seconds. If the accelerometer loses its
+ * settings while the chip sleeps (a battery that ran flat browns it out,
+ * but the chip's RTC hangs on), INT1 never fires and only the reset button
+ * would bring the unit back. This timer re-arms it instead. */
+#define POWER_CHECK_S           (60 * 60)
+
+/* Log why we booted (cold boot, reset, motion, or the backup timer). Call
+ * early in app_main. */
 void power_log_wake(void);
+
+/* On a backup timer wake (no motion), re-arm the accelerometer and go back
+ * to sleep in the same mode (asleep or off) without starting anything
+ * else. Call after board_init(). Returns at once on any other boot, or if
+ * the accelerometer can't be re-armed (then the unit boots normally, so
+ * it's awake and reachable instead of stranded). */
+void power_check_wake(void);
 
 /* Arm the accelerometer, enable the INT1 wake, and enter deep sleep.
  * Does not return on success; returns the error if arming failed. */

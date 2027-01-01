@@ -1,0 +1,16 @@
+# Rev A bring-up app (see README.md)
+CONFIG_IDF_TARGET="esp32c6"
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+
+# Same partition table as the product firmware, so this app lands in ota_0
+# and leaves nvs and fctry alone. The product firmware flashes over it.
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="../xiao/partitions.csv"
+CONFIG_PARTITION_TABLE_OFFSET=0x10000
+
+# Console and logs on USB. UART0 (TP9/TP10) is free for test U4.
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
+
+# No task watchdog panic while a command waits on the panel
+CONFIG_ESP_TASK_WDT_PANIC=n

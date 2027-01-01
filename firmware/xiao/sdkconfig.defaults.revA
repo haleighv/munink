@@ -1,0 +1,3 @@
+# Rev A board: layered on sdkconfig.defaults by flash.sh --board revA and
+# build_xiao.sh --board revA (separate build_revA/ and sdkconfig.revA)
+CONFIG_MUNINK_REVA=y

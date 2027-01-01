@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
-# Build, flash the XIAO over USB, then open the serial monitor (Ctrl+] quits).
-# Usage: ./flash.sh [--erase] [port]   (default: ESPPORT, else auto-detect)
+# Build, flash a unit over USB, then open the serial monitor (Ctrl+] quits).
+# Usage: ./flash.sh [--board proto|revA] [--erase] [port]
+#   --board  proto (XIAO prototype, default) or revA (the custom board).
+#            revA builds in xiao/build_revA with xiao/sdkconfig.revA, so the
+#            two never share a build.
+#   port     default: ESPPORT, else auto-detect
 #
 # Flashes the bootloader, partition table, otadata and the app into ota_0.
 # Settings (nvs) and factory data (fctry) are left alone.
@@ -15,20 +19,32 @@ source scripts/idf_env.sh
 cd xiao
 
 erase=()
-if [[ "${1:-}" == "--erase" ]]; then
-    erase=(erase-flash)
-    shift
-fi
+board=proto
+port="${ESPPORT:-}"
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --erase) erase=(erase-flash); shift ;;
+        --board) board="$2"; shift 2 ;;
+        *)       port="$1"; shift ;;
+    esac
+done
 
-port="${1:-${ESPPORT:-}}"
+case "$board" in
+    proto) bargs=(); build_dir=build ;;
+    revA)  bargs=(-B build_revA -D SDKCONFIG=sdkconfig.revA
+                  -D "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.defaults.revA")
+           build_dir=build_revA ;;
+    *)     echo "--board proto or revA" >&2; exit 1 ;;
+esac
+
 port_args=()
 [[ -z "$port" ]] || port_args=(-p "$port")
 
 ud_port=()
 [[ -z "$port" ]] || ud_port=(-p "$port")
 
-idf.py build
-../scripts/keep_elf.sh                  # for decoding core dumps later
+idf.py ${bargs[@]+"${bargs[@]}"} build
+BUILD_DIR="$build_dir" ../scripts/keep_elf.sh     # for decoding core dumps later
 
 backed_up=0
 if [[ ${#erase[@]} -gt 0 ]]; then
@@ -41,10 +57,10 @@ if [[ ${#erase[@]} -gt 0 ]]; then
     fi
 fi
 
-idf.py ${port_args[@]+"${port_args[@]}"} ${erase[@]+"${erase[@]}"} flash
+idf.py ${bargs[@]+"${bargs[@]}"} ${port_args[@]+"${port_args[@]}"} ${erase[@]+"${erase[@]}"} flash
 
 if (( backed_up )); then
     ../scripts/unit_data.sh restore ${ud_port[@]+"${ud_port[@]}"}
 fi
 
-idf.py ${port_args[@]+"${port_args[@]}"} monitor
+idf.py ${bargs[@]+"${bargs[@]}"} ${port_args[@]+"${port_args[@]}"} monitor

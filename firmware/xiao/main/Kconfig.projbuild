@@ -1,7 +1,16 @@
 menu "munink"
 
+    config MUNINK_REVA
+        bool "Build for the custom board (rev A)"
+        default n
+        help
+            Rev A pin map and parts (LIS2DW12 on I2C, panel load switch,
+            charger and fuel gauge). Off: the XIAO ESP32C6 prototype.
+            Set by sdkconfig.defaults.revA; flash.sh --board revA uses it.
+
     config MUNINK_BOARD
         string "Board ID"
+        default "revA" if MUNINK_REVA
         default "proto"
         help
             The board this firmware is built for: "proto" (XIAO ESP32C6 on

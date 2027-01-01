@@ -247,13 +247,41 @@ static cli_status_t cmd_accel(cli_s *cli, int argc, char **argv)
 {
     hal_accel_s *acc = board_accel();
     adxl362_s *chip = board_adxl362();
-    if (acc == NULL || chip == NULL) {
+    lis2dw12_s *lis = board_lis2dw12();
+    if (acc == NULL) {
         cli_printf(cli, "no accelerometer (see the boot log)\r\n");
         return CLI_OK;
     }
 
     int32_t err;
-    if (argc == 2 && strcmp(argv[1], "id") == 0) {
+    if (lis != NULL && argc == 2 && strcmp(argv[1], "id") == 0) {
+        uint8_t who;
+        err = lis2dw12_read_reg(lis, 0x0F, &who);
+        if (err == 0) {
+            cli_printf(cli, "lis2dw12 who_am_i 0x%02x (expect 0x44)\r\n", who);
+        }
+    } else if (lis != NULL && argc == 2 && strcmp(argv[1], "status") == 0) {
+        uint8_t st, wu;
+        err = lis2dw12_read_reg(lis, 0x27, &st);
+        if (err == 0) {
+            err = lis2dw12_read_reg(lis, 0x38, &wu);
+        }
+        if (err == 0) {
+            cli_printf(cli, "status 0x%02x, wake_up_src 0x%02x%s\r\n", st, wu, (wu & 0x08) ? ", motion" : "");
+        }
+    } else if (lis != NULL && argc == 2 && strcmp(argv[1], "st") == 0) {
+        int16_t d[3];
+        err = lis2dw12_self_test(lis, d);
+        if (err == 0) {
+            bool ok = true;
+            for (int i = 0; i < 3; i++) {
+                ok &= (d[i] >= 70 && d[i] <= 1500);
+            }
+            cli_printf(cli, "self-test x %d y %d z %d mg: %s\r\n", d[0], d[1], d[2], ok ? "pass" : "FAIL");
+        }
+    } else if (chip == NULL && argc == 2 && strcmp(argv[1], "stop") != 0) {
+        return CLI_ERR_ARGS;
+    } else if (argc == 2 && strcmp(argv[1], "id") == 0) {
         adxl362_id_s id;
         err = adxl362_read_id(chip, &id);
         if (err == 0) {
@@ -446,6 +474,10 @@ static cli_status_t cmd_info(cli_s *cli, int argc, char **argv)
                (fb[0] != '\0' && strcmp(fb, BOARD_ID) != 0) ? "  MISMATCH" : "");
     cli_printf(cli, "%-10s %s\r\n", "serial", c.serial);
     cli_printf(cli, "%-10s %s\r\n", "reset", crash_reset_reason());
+    int32_t mv = board_battery_mv();
+    if (mv >= 0) {
+        cli_printf(cli, "%-10s %ld mV\r\n", "battery", (long)mv);
+    }
 
     const esp_partition_t *run = esp_ota_get_running_partition();
     esp_ota_img_states_t st = ESP_OTA_IMG_UNDEFINED;
@@ -657,7 +689,7 @@ static const cli_cmd_s flash_rows[] = {
 static const cli_table_s flash_table = CLI_TABLE(flash_rows);
 
 static const cli_cmd_s root_rows[] = {
-    CLI_CMD("accel",    "accel [id|status|stop]",   "one x/y/z sample, or chip info",  cmd_accel,    D),
+    CLI_CMD("accel",    "accel [id|status|stop|st]", "one x/y/z sample, chip info, self-test",  cmd_accel,    D),
     CLI_CMD("bus",      "bus [fetch]",              "next arrivals, or fetch new ones", cmd_bus,     U),
     CLI_CMD("config",   "config [set <key> <value> | clear <key|all>]", "show or change settings", cmd_config, U),
     CLI_CMD("disp",     "disp <bus|clear|test|splash>", "redraw the e-paper",          cmd_disp,     D),

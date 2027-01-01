@@ -10,7 +10,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-src=xiao/build/munink.elf
+src="xiao/${BUILD_DIR:-build}/munink.elf"
 [[ -f "$src" ]] || { echo "no $src (build first)" >&2; exit 1; }
 ver=$(git describe --always --dirty 2>/dev/null || echo unknown)
 sha=$(python3 -c "import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],'rb').read()).hexdigest()[:8])" "$src")

@@ -35,20 +35,29 @@ FPC_GAP = 22.0                     # gap in the rear rib for the ribbon
 USB_Y = D / 2 - 1.5                # centered on the shell's inside (2..37)
 USB_RECESS = (20.5, 7.2, 1.6)      # Y width, Z height, depth
 USB_CUT = (12.5, 5.3)
-USB_HOLE_D, USB_HOLE_DX, USB_HOLE_DEPTH = 1.7, 8.39, 4.0
 USB_BOSS_T = 4.0                   # extra rear-wall thickness behind the plate
+# Plate 20.12 x 6.8 x 1.58, 2.36 mm holes 16.78 apart. Pilots go right through the 4.4 mm of boss
+# behind the recess, so an M2 x 6 (4.42 mm past a 1.58 mm plate) can't bottom out and stop short.
+USB_HOLE_D, USB_HOLE_DX = 1.7, 8.39
+USB_HOLE_DEPTH = WALL + USB_BOSS_T - USB_RECESS[2] + 0.5
 
 # --- Headlights and rear button (hardware/pcb J6, J7) ---
-# 3 mm RGB LEDs pushed through from inside: the flange stops on the wall, the dome stands proud
-HEADLIGHT_D = 3.1
+# 3 mm RGB LEDs pushed through from inside: the flange stops on the wall, the dome stands proud.
+# 3.3 because these holes lie sideways in the print (display face down) and come out undersized,
+# and 3 mm LED bodies run up to 3.1.
+HEADLIGHT_D = 3.3
 HEADLIGHTS = [(7.5, 12.0), (29.5, 12.0)]           # (Y, Z) on the front face, centered in the grooves
-# Rear button: 6 x 6 mm tact switch, 9.5 mm tall (3.5 mm round plunger), glued into a pocket on the
-# inside of the rear wall with the plunger through the hole. Above the USB-C, centered on it.
-BTN_Y, BTN_Z, BTN_HOLE_D = D / 2 - 1.5, 21.5, 3.8
-BTN_POCKET, BTN_POCKET_WALL, BTN_POCKET_H = 6.3, 1.0, 2.0
+# Rear button: 12 mm panel-mount momentary (STARELO, aluminum, pre-wired): M12 x 0.75 thread,
+# 13.8 mm bezel outside, hex nut 13.8 across flats / 15.93 across corners inside, about 22 mm of
+# body behind the panel face. It sits between the two rear screw posts, centered on the USB-C.
+BTN_Y, BTN_Z = D / 2 - 1.5, 36.5
+BTN_HOLE_D = 12.4                  # 12.0 thread; the hole lies sideways in the print and sags
+BTN_TEARDROP_R = 6.6               # flat-topped teardrop so the top prints; stays under the bezel
+BTN_BEZEL_D, BTN_NUT_AC, BTN_DEPTH = 13.8, 15.93, 22.0   # for clearance checks
 
 # --- Screw posts: M3 heat-set inserts (D5 x L4) ---
-POSTS = [(10, 16), (20, 47), (128, 26), (128, 47)]   # (X, Z)
+# The rear two are 25 mm apart (Z 24 and 49) to leave 2.4 mm each side of the rear button's body
+POSTS = [(10, 16), (20, 47), (128, 24), (128, 49)]   # (X, Z)
 POST_D, INSERT_D, INSERT_DEPTH = 8.0, 4.2, 9.0   # deep enough for M3 x 8
 SCREW_D, CBORE_D, CBORE_DEPTH = 3.4, 6.4, 1.5
 
@@ -216,16 +225,19 @@ shell = shell.cut(box(-.1, GROOVE, 3, 34, 16.5, 17.3))              # bumper lin
 for y, z in HEADLIGHTS:
     shell = shell.cut(cq.Workplane("YZ").circle(HEADLIGHT_D / 2).extrude(WALL + 1).translate((-0.5, y, z)))
 
-# Rear button: hole through the wall, square locating pocket inside
-shell = shell.cut(cq.Workplane("YZ").circle(BTN_HOLE_D / 2).extrude(WALL + 1).translate((L - WALL - 0.5, BTN_Y, BTN_Z)))
-_o = BTN_POCKET / 2 + BTN_POCKET_WALL
-pocket = box(L - WALL - BTN_POCKET_H, L - WALL + .01, BTN_Y - _o, BTN_Y + _o, BTN_Z - _o, BTN_Z + _o)
-pocket = pocket.cut(box(L - WALL - BTN_POCKET_H - 1, L - WALL + 1, BTN_Y - BTN_POCKET / 2, BTN_Y + BTN_POCKET / 2,
-                        BTN_Z - BTN_POCKET / 2, BTN_Z + BTN_POCKET / 2))
-shell = shell.union(pocket)
+# Rear button: M12 hole through the wall. Print "up" is +Y, so the teardrop points +Y, clipped
+# flat at BTN_TEARDROP_R (a short bridge) so the bezel still covers it. On a "YZ" workplane the
+# sketch's first axis is the part's Y and its second is Z.
+_r = BTN_HOLE_D / 2
+_k = _r * 0.7071                   # where the 45 deg tangents leave the circle
+_drop = (cq.Workplane("YZ").circle(_r).extrude(WALL + 1)
+         .union(cq.Workplane("YZ").polyline([(_k, _k), (_r * 1.4142, 0), (_k, -_k)]).close().extrude(WALL + 1))
+         .intersect(cq.Workplane("YZ").center((BTN_TEARDROP_R - _r - 1) / 2, 0)    # keeps Y <= BTN_TEARDROP_R
+                    .rect(BTN_TEARDROP_R + _r + 1, 2 * _r + 1).extrude(WALL + 1)))
+shell = shell.cut(_drop.translate((L - WALL - 0.5, BTN_Y, BTN_Z)))
 
-# Rear: back window and tail lights
-shell = shell.cut(box(L - GROOVE, L + .1, 6, 31, 38, 51))
+# Rear: back window (above the button's 13.8 mm bezel) and tail lights
+shell = shell.cut(box(L - GROOVE, L + .1, 6, 31, 45, 52))
 for y0, y1 in ((3, 6), (31, 34)):
     shell = shell.cut(box(L - GROOVE, L + .1, y0, y1, 26, 35))
 

@@ -1,10 +1,12 @@
 /*
  * charge_policy.h
  *
- * Temperature limits for charging, in firmware. Rev A wires the BQ25180's
- * TS pin to the button, so the charger has no thermistor and no hardware
- * temperature protection: this decides charge current and voltage from
- * the board temperature sensor (TMP1075, next to the cell) instead.
+ * Temperature limits for charging, in firmware, from the board temperature
+ * sensor (TMP1075). A second layer: the BQ25180 already does the same in
+ * hardware from RT1, the 10k NTC on its TS pin (which shares the pin with
+ * the button). Both sense the board, not the cell: the packs have no
+ * thermistor lead. This one also keeps working if a button press or a
+ * stuck button hides the NTC from the charger.
  *
  * Zones (typical Li-ion pouch cell limits, JEITA style):
  *

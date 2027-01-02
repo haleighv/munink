@@ -507,10 +507,33 @@ static int32_t op_stop(hal_accel_s *acc)
     return err;
 }
 
+/* Sample period in ms for the configured rate, rounded up (0 when powered down) */
+static uint32_t period_ms(const lis2dw12_config_s *c)
+{
+    static const uint16_t hz_x10[] = { 0, 16, 125, 250, 500, 1000, 2000, 4000, 8000, 16000 };
+    uint32_t i = (uint32_t)c->odr;
+    if (i == 0 || i >= sizeof(hz_x10) / sizeof(hz_x10[0])) {
+        return 0;
+    }
+    return (10000u + hz_x10[i] - 1u) / hz_x10[i];
+}
+
+/* Latest sample. Another reader (the shake task) may already have taken the
+ * new-data flag, so wait at most two sample periods for a fresh one, then
+ * read the output registers anyway: with BDU on they hold the last complete
+ * sample. Powered down, there's nothing to read. */
 static int32_t op_read(hal_accel_s *acc, hal_accel_sample_s *s)
 {
+    lis2dw12_s *d = (lis2dw12_s *)acc;
+    uint32_t p = period_ms(&d->cfg);
+    if (p == 0) {
+        return -ENODATA;
+    }
     int16_t mg[3];
-    int32_t err = lis2dw12_wait_read_mg((lis2dw12_s *)acc, mg, READ_TIMEOUT_MS);
+    int32_t err = lis2dw12_wait_read_mg(d, mg, 2u * p);
+    if (err == -ETIMEDOUT) {
+        err = lis2dw12_read_mg(d, mg);
+    }
     if (err == 0) {
         s->x_mg = mg[0];
         s->y_mg = mg[1];

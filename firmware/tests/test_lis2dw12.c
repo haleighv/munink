@@ -203,8 +203,15 @@ static void test_hal_read(void)
     hal_accel_sample_s s;
     TEST_ASSERT_EQUAL_INT32(0, hal_accel_read(a, &s));
     TEST_ASSERT_EQUAL_INT16(1998, s.z_mg);
+    /* Another reader took the new-data flag: still returns the latest sample */
     part.regs[LIS2DW12_REG_STATUS] = 0;
-    TEST_ASSERT_EQUAL_INT32(-ETIMEDOUT, hal_accel_read(a, &s));
+    put_xyz(0, 0x2000, 0x4000);
+    TEST_ASSERT_EQUAL_INT32(0, hal_accel_read(a, &s));
+    TEST_ASSERT_EQUAL_INT16(999, s.y_mg);
+    TEST_ASSERT_TRUE(fake_time_delayed_ms() >= 40);     /* waited two 20 ms periods first */
+    /* Powered down: nothing to read */
+    TEST_ASSERT_EQUAL_INT32(0, hal_accel_stop(a));
+    TEST_ASSERT_EQUAL_INT32(-ENODATA, hal_accel_read(a, &s));
 }
 
 int main(void)

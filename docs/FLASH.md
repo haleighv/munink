@@ -8,6 +8,19 @@ The table is in `firmware/xiao/partitions.csv`. **It can't change by OTA.**
 A new layout means reflashing each unit over USB-C, so it's sized for
 everything planned, including secure boot.
 
+## Which build goes on which unit
+
+`scripts/flash.sh` reads the unit's board ID (the `board` key in its factory
+data) before it builds, and builds that board: `proto` or `revA`. It stops if
+`--board` disagrees with the unit (`--force` overrides), and asks for
+`--board` when the unit has no factory data yet (a blank or unprovisioned
+chip). The two builds drive different pins. The prototype build holds GPIO23
+high for its accelerometer, which on rev A is the panel's BUSY line.
+
+- Build only: `scripts/build_xiao.sh [--board revA]` (prototype by default).
+- Monitor: `scripts/monitor.sh --board revA` so backtraces decode against
+  the rev A ELF.
+
 ## Layout
 
 | Offset | Size | Name | Type / subtype | Holds | Written by |
@@ -232,7 +245,8 @@ Close the monitor first (it holds the port).
 - Units in the field run release builds, so keep `firmware/elf/` backed
   up. Without the ELF, a dump from that build can't be decoded.
 - The monitor (`flash.sh`, `monitor.sh`) also decodes a panic backtrace
-  live, if it's connected when the crash happens.
+  live, if it's connected when the crash happens. `monitor.sh` needs
+  `--board revA` on a rev A unit; `flash.sh` already uses the right build.
 
 ### Testing it
 

@@ -1,5 +1,27 @@
 # munink enclosure
 
+Two designs, both checked against the same part spec (`COMPONENTS.md`) and QA
+tests (`QA.md`):
+
+- **Current: `muni_style/`.** The Muni-style bus arrival display, with the
+  changes that make the munink parts fit (see `muni_style/README.md`). Print
+  this one. QA: 78/78.
+- **Original: `munink_bus.*`.** The single-color bus below. It stays as the
+  CadQuery reference: its axes are the bus frame every dimension in
+  `COMPONENTS.md` uses, and `qa_selftest.py` breaks it to prove the checks
+  work. QA: 42/42. The `render_*.png` files show this design as it was before
+  the 12 mm button and the 5 mm headlights.
+
+Both designs share the board position, standoffs, display window, USB-C
+recess and interior. They differ at the rear button (Muni-style: centered in
+the rear grille, 34.25 mm up; original: 36.5 mm up), the lower rear screw post
+(22 vs. 24 mm up), the front-bottom screw post (Muni-style X 10, Z 10;
+original X 20, Z 16) and where the headlights sit (Muni-style Y 8.7 and 31.3
+at Z 19, in flat seats; original Y 7.5 and 29.5 at Z 12.5). The Muni-style
+side mirrors are removed.
+
+## Original design
+
 A single-color city bus, front on the left when you face the display.
 Two printed parts plus the USB-C panel breakout from the CAN enclosure.
 
@@ -8,7 +30,11 @@ Two printed parts plus the USB-C panel breakout from the CAN enclosure.
 | `munink_bus_shell.step` | Display side, roof, ends, floor. Open on the far side. |
 | `munink_bus_cover.step` | Far-side panel, screws on. |
 | `munink_bus_assembly.step` | Both, in place. |
-| `munink_bus.py` | CadQuery source. Every size is a named constant at the top. |
+| `munink_bus.py` | CadQuery source. Every size is a named constant at the top. `python3 munink_bus.py .` exports only if QA passes. |
+| `COMPONENTS.md` | Spec sheet: every part measurement, with status and source (generated from `components.py`). |
+| `QA.md` | Rules and tests every design has to pass before it's an output. |
+| `qa_check.py`, `qa_selftest.py` | The check, and a self-test proving each test can fail. |
+| `muni_style/` | The current design: Muni-style bus, modified to fit the munink parts. Print files, its build script (`build_muni.py`, from `original/`) and its own README. |
 
 Size: 140 x 40 x 61 mm (61 with the roof fairing, 57 without).
 Axes: X from the front bumper, Y from the display face, Z from the bottom of the wheels.
@@ -19,7 +45,7 @@ Axes: X from the front bumper, Y from the display face, Z from the bottom of the
 - 4 x M3 x 6 or 8 mm button-head screws (ISO 7380) through the cover. The 1.5 mm counterbores take a button head nearly flush; a socket head stands 1.5 mm proud.
 - 2 x M2 x 6 mm screws for the USB-C faceplate (1.7 mm pilot holes)
 - 4 x M2 x 4 mm self-tapping screws for the main board (1.6 mm pilot holes in the standoffs)
-- 2 x 3 mm diffused common-anode RGB LEDs for the headlights (3.3 mm holes in the front face)
+- 2 x Kingbright WP154A4SEJ3VBDZGW/CA 5 mm RGB LEDs in 2 x Lumex SSH-LX5091 snap-in holders for the headlights (6.65 mm holes; the wall is thinned to 1.4 mm from inside where the holder's fingers catch)
 - 1 x 12 mm panel-mount momentary button, pre-wired (STARELO aluminum, M12 x 0.75 thread, 13.8 mm bezel, 13.8 mm hex nut), for the rear button (12.4 mm hole between the rear screw posts)
 
 ## Print
@@ -39,7 +65,7 @@ Axes: X from the front bumper, Y from the display face, Z from the bottom of the
    - Feed the panel ribbon through the board's slot and plug it into J5.
    - Screw the board, parts side out, to the four standoffs with M2 x 4 self-tapping screws.
    - Wire the faceplate's V, D-, D+ and G to J1 (solder) or J2 (JST PH4).
-   - Headlights: push each LED through its hole from inside until the flange stops on the wall, and glue it. Wire each one's anode and R, G, B legs to J6 (A1 R1 G1 B1, A2 R2 G2 B2).
+   - Headlights: snap each holder into its hole from outside, then press the LED into it from inside. Wire each LED's anode and R, G, B legs to J6 (A1 R1 G1 B1, A2 R2 G2 B2).
    - Rear button: take the nut off, push the button through the rear hole from outside, and tighten the nut from inside (reach in from the open side). Point the flat top of the teardrop hole at the open side; the bezel covers it. Solder its two leads to J7 (BTN, GND).
 5. LiPo: tape it to the inside of the cover with foam tape. Plug it into J3.
 6. Screw on the cover.

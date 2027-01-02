@@ -29,13 +29,7 @@ case "$board" in
 esac
 
 # Without a port, idf.py finds one by probing with esptool, which resets
-# the chip. Pick the C6's USB port ourselves instead.
-if [[ -z "$port" ]]; then
-    port=$(ls /dev/cu.usbmodem* /dev/ttyACM* 2>/dev/null | head -n 1 || true)
-fi
-
-if [[ -n "$port" ]]; then
-    idf.py ${bargs[@]+"${bargs[@]}"} -p "$port" monitor ${reset[@]+"${reset[@]}"}
-else
-    idf.py ${bargs[@]+"${bargs[@]}"} monitor ${reset[@]+"${reset[@]}"}
-fi
+# the chip. Pick the C6's USB port ourselves instead (scripts/find_port.sh).
+source ../scripts/find_port.sh
+find_port || exit 1
+idf.py ${bargs[@]+"${bargs[@]}"} -p "$port" monitor ${reset[@]+"${reset[@]}"}

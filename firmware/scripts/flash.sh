@@ -8,7 +8,8 @@
 #            two never share a build.
 #   --force  flash --board even if the unit's factory data names another
 #            board (for moving a unit to a new board ID on purpose)
-#   port     default: ESPPORT, else auto-detect
+#   port     default: ESPPORT, else the C6's USB port (waits up to 20 s
+#            for it to appear, scripts/find_port.sh)
 #
 # A unit with no factory data (blank, or not provisioned yet) needs --board.
 #
@@ -55,6 +56,11 @@ unit_board() {
     done
     rm -rf "$tmp"
 }
+
+# Find the unit's port first: without one, every esptool step scans all
+# the machine's serial ports, which is slow and looks like a hang
+source ../scripts/find_port.sh
+find_port || exit 1
 
 echo "reading the unit's board ID (close any serial monitor first)..."
 found="$(unit_board)"

@@ -42,11 +42,12 @@ USB_HOLE_D, USB_HOLE_DX = 1.7, 8.39
 USB_HOLE_DEPTH = WALL + USB_BOSS_T - USB_RECESS[2] + 0.5
 
 # --- Headlights and rear button (hardware/pcb J6, J7) ---
-# 3 mm RGB LEDs pushed through from inside: the flange stops on the wall, the dome stands proud.
-# 3.3 because these holes lie sideways in the print (display face down) and come out undersized,
-# and 3 mm LED bodies run up to 3.1.
-HEADLIGHT_D = 3.3
-HEADLIGHTS = [(7.5, 12.0), (29.5, 12.0)]           # (Y, Z) on the front face, centered in the grooves
+# 5 mm RGB LEDs in Lumex SSH-LX5091 snap-in holders (COMPONENTS.md): 6.35 mm panel hole plus
+# 0.3 for a sideways hole in the print. The wall is thinned from inside to HEADLIGHT_WALL where the
+# holder's fingers catch. Z 12.5 keeps the 7.8 mm flange off the bumper line and the holder off the floor.
+HEADLIGHT_D = 6.65
+HEADLIGHT_WALL, HEADLIGHT_CBORE_D = 1.4, 9.5
+HEADLIGHTS = [(7.5, 12.5), (29.5, 12.5)]           # (Y, Z) on the front face
 # Rear button: 12 mm panel-mount momentary (STARELO, aluminum, pre-wired): M12 x 0.75 thread,
 # 13.8 mm bezel outside, hex nut 13.8 across flats / 15.93 across corners inside, about 22 mm of
 # body behind the panel face. It sits between the two rear screw posts, centered on the USB-C.
@@ -56,8 +57,9 @@ BTN_TEARDROP_R = 6.6               # flat-topped teardrop so the top prints; sta
 BTN_BEZEL_D, BTN_NUT_AC, BTN_DEPTH = 13.8, 15.93, 22.0   # for clearance checks
 
 # --- Screw posts: M3 heat-set inserts (D5 x L4) ---
-# The rear two are 25 mm apart (Z 24 and 49) to leave 2.4 mm each side of the rear button's body
-POSTS = [(10, 16), (20, 47), (128, 24), (128, 49)]   # (X, Z)
+# The rear two are 25 mm apart (Z 24 and 49) to leave 2.4 mm each side of the rear button's body.
+# The front-bottom post sits at X 20, clear of the headlight holders and their leads.
+POSTS = [(20, 16), (20, 47), (128, 24), (128, 49)]   # (X, Z)
 POST_D, INSERT_D, INSERT_DEPTH = 8.0, 4.2, 9.0   # deep enough for M3 x 8
 SCREW_D, CBORE_D, CBORE_DEPTH = 3.4, 6.4, 1.5
 
@@ -218,12 +220,11 @@ for z in (21.5, 24.5, 27.5):
 # Front: windshield, sign, headlights
 shell = shell.cut(rake_cut(30, 48.5, 4, 33))
 shell = shell.cut(rake_cut(50.5, 54, 7, 30))
-for y0, y1 in ((4, 11), (26, 33)):
-    shell = shell.cut(box(-.1, GROOVE, y0, y1, 10, 14))
 shell = shell.cut(box(-.1, GROOVE, 3, 34, 16.5, 17.3))              # bumper line
 
 for y, z in HEADLIGHTS:
     shell = shell.cut(cq.Workplane("YZ").circle(HEADLIGHT_D / 2).extrude(WALL + 1).translate((-0.5, y, z)))
+    shell = shell.cut(cq.Workplane("YZ").circle(HEADLIGHT_CBORE_D / 2).extrude(WALL).translate((HEADLIGHT_WALL, y, z)))
 
 # Rear button: M12 hole through the wall. Print "up" is +Y, so the teardrop points +Y, clipped
 # flat at BTN_TEARDROP_R (a short bridge) so the bezel still covers it. On a "YZ" workplane the
@@ -271,23 +272,31 @@ for x, z in PCB_HOLES:
 parts_env = box(PCB_X0 + 1, PCB_X1 - 1, PCB_Y + PCB_T, PCB_Y + PCB_T + PCB_PARTS_H, PCB_Z0 + 1, PCB_Z1 - 1)
 
 if __name__ == "__main__":
-    import sys
+    # Export to a staging folder, run the QA check on it, and only then move
+    # the files into place: a design that fails QA is never an output (QA.md).
+    import os, shutil, subprocess, sys, tempfile
     out = sys.argv[1] if len(sys.argv) > 1 else "."
-    cq.exporters.export(shell, f"{out}/munink_bus_shell.step")
-    cq.exporters.export(cover, f"{out}/munink_bus_cover.step")
+    stage = tempfile.mkdtemp(prefix="munink_cad_")
+    cq.exporters.export(shell, f"{stage}/munink_bus_shell.step")
+    cq.exporters.export(cover, f"{stage}/munink_bus_cover.step")
     asm = (cq.Assembly(name="munink_bus")
            .add(shell, name="shell", color=cq.Color(0.88, 0.86, 0.82))
            .add(cover, name="cover", color=cq.Color(0.84, 0.82, 0.78))
            .add(pcb, name="pcb", color=cq.Color(0.1, 0.4, 0.2)))
-    asm.save(f"{out}/munink_bus_assembly.step")
-    cq.exporters.export(shell, f"{out}/munink_bus_shell.stl", tolerance=0.05, angularTolerance=0.2)
-    cq.exporters.export(cover, f"{out}/munink_bus_cover.stl", tolerance=0.05, angularTolerance=0.2)
-    # fit check: board and its parts envelope must not hit the shell or cover
-    for n, part in (("pcb", pcb), ("parts", parts_env)):
-        for m, body in (("shell", shell), ("cover", cover)):
-            v = part.intersect(body).val().Volume() if part.intersect(body).vals() else 0
-            print(f"fit {n} vs {m}: overlap {v:.3f} mm3")
-    for n, s in (("shell", shell), ("cover", cover)):
-        bb = s.val().BoundingBox()
-        print(n, "valid", s.val().isValid(), "bbox", [round(v, 2) for v in (bb.xmin, bb.xmax, bb.ymin, bb.ymax, bb.zmin, bb.zmax)],
-              "vol", round(s.val().Volume() / 1000, 1), "cm3")
+    asm.save(f"{stage}/munink_bus_assembly.step")
+    cq.exporters.export(shell, f"{stage}/munink_bus_shell.stl", tolerance=0.05, angularTolerance=0.2)
+    cq.exporters.export(cover, f"{stage}/munink_bus_cover.stl", tolerance=0.05, angularTolerance=0.2)
+    for n, s_ in (("shell", shell), ("cover", cover)):
+        bb = s_.val().BoundingBox()
+        print(n, "valid", s_.val().isValid(), "bbox", [round(v, 2) for v in (bb.xmin, bb.xmax, bb.ymin, bb.ymax, bb.zmin, bb.zmax)],
+              "vol", round(s_.val().Volume() / 1000, 1), "cm3")
+    here = os.path.dirname(os.path.abspath(__file__))
+    qa = subprocess.run([sys.executable, os.path.join(here, "qa_check.py"),
+                         "--shell", f"{stage}/munink_bus_shell.step", "--cover", f"{stage}/munink_bus_cover.step"])
+    if qa.returncode != 0:
+        print(f"\nQA FAILED: nothing exported. The failing files are in {stage} for inspection.", file=sys.stderr)
+        sys.exit(1)
+    os.makedirs(out, exist_ok=True)
+    for f in os.listdir(stage):
+        shutil.move(os.path.join(stage, f), os.path.join(out, f))
+    print(f"QA passed: exported to {out}")

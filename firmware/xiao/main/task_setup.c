@@ -44,7 +44,6 @@
 #define PAGE_MAX            6144
 #define BODY_MAX            1024        /* POST body; the fields fit in ~600 */
 #define RESTART_DELAY_US    (3 * 1000 * 1000)
-#define LED_SETUP_MS        1000        /* slow blink: waiting for setup */
 
 #define DNS_PORT            53
 #define DNS_HEADER_LEN      12
@@ -454,7 +453,7 @@ void task_setup(void *arg)
     initialize();
     task_sync();
 
-    led_blink(LED_SETUP_MS);
+    led_set_net(LED_NET_SETUP);
     wifi_start();
     http_start();
     dns_serve();                        /* runs forever; saving restarts the chip */

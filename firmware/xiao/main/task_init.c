@@ -12,6 +12,7 @@
 #include "task_init.h"
 #include "log.h"
 #include "mode.h"
+#include "task_button.h"
 #include "task_cli.h"
 #include "charge.h"
 #include "task_led.h"
@@ -34,6 +35,7 @@ static const task_descriptor_s normal_tasks[] = {
     {task_shake,          "shake",        1024*3, NULL, TASK_PRIORITY_LOW,    NULL, true },
 #if CONFIG_MUNINK_REVA
     {task_charge,         "charge",       1024*3, NULL, TASK_PRIORITY_LOW,    NULL, true },
+    {task_button,         "button",       1024*3, NULL, TASK_PRIORITY_NORMAL, NULL, true },
 #endif
 };
 
@@ -45,6 +47,7 @@ static const task_descriptor_s setup_tasks[] = {
     {task_setup,          "setup",        1024*6, NULL, TASK_PRIORITY_NORMAL, NULL, true },
 #if CONFIG_MUNINK_REVA
     {task_charge,         "charge",       1024*3, NULL, TASK_PRIORITY_LOW,    NULL, true },
+    {task_button,         "button",       1024*3, NULL, TASK_PRIORITY_NORMAL, NULL, true },
 #endif
 };
 

@@ -33,6 +33,9 @@ typedef enum {
     DISP_REQ_TEST,          /* frame + corner squares */
     DISP_REQ_SPLASH,
     DISP_REQ_OFF,           /* draw the off screen, then power_shutdown() */
+    DISP_REQ_STATUS,        /* battery, Wi-Fi, wake time, for a while */
+    DISP_REQ_OFF_BUTTON,    /* off from the button: deep sleep, button or shake wakes */
+    DISP_REQ_LOW_BATTERY,   /* "battery low", then ship mode */
     DISP_REQ_COUNT
 } disp_req_t;
 

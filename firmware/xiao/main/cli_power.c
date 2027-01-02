@@ -51,7 +51,7 @@ static void charger_status(cli_s *cli, bq25180_s *chg)
     bq25180_status_s st;
     bq25180_flags_s fl;
     uint16_t ichg = 0, vreg = 0, ilim = 0;
-    if (report(cli, "status", bq25180_read_status(chg, &st)) != 0 ||
+    if (report(cli, "status", board_charger_status(&st)) != 0 ||
         report(cli, "flags", bq25180_read_flags(chg, &fl)) != 0) {
         return;
     }

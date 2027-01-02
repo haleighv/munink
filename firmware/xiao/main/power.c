@@ -10,9 +10,12 @@
 #define LOG_TAG "power"
 #include "power.h"
 #include "board.h"
+#include "charge.h"
 #include "log.h"
 
 #include "driver/gpio.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "esp_sleep.h"
 #include "esp_attr.h"
 #include "esp_system.h"
@@ -40,6 +43,12 @@ void power_log_wake(void)
     }
     uint32_t causes = esp_sleep_get_wakeup_causes();
     if (causes & BIT(ESP_SLEEP_WAKEUP_EXT1)) {
+#ifdef PIN_BTN2
+        if (esp_sleep_get_ext1_wakeup_status() & (1ULL << PIN_BTN2)) {
+            LOG_I("boot: button pressed%s", was_off ? ", turning on" : "");
+            return;
+        }
+#endif
         LOG_I("boot: %s", was_off ? "shaken awake from shutdown" : "woke on motion");
     } else if (causes & BIT(ESP_SLEEP_WAKEUP_TIMER)) {
         timer_wake = true;
@@ -85,6 +94,14 @@ static esp_err_t sleep_until_motion(uint16_t thresh_mg)
         LOG_E("ext1 wake: %s", esp_err_to_name(err));
         return err;
     }
+#ifdef PIN_BTN2
+    /* The J8 button wakes it too. The C6 takes a level per pin: the
+     * accelerometer is active high, the button (R20 pull-up) active low. */
+    err = esp_sleep_enable_ext1_wakeup_io(1ULL << PIN_BTN2, ESP_EXT1_WAKEUP_ANY_LOW);
+    if (err != ESP_OK) {
+        LOG_E("button wake: %s", esp_err_to_name(err));     /* motion still wakes it */
+    }
+#endif
     /* Backup: see POWER_CHECK_S. Charging on USB, wake sooner so the
      * temperature limits get rechecked (charge.h). */
     board_battery_s b;
@@ -122,4 +139,31 @@ void power_check_wake(void)
     esp_err_t err = was_off ? power_shutdown() : power_deep_sleep();
     LOG_W("re-arm failed (%s): booting normally", esp_err_to_name(err));
     timer_wake = false;
+}
+
+esp_err_t power_ship_mode(void)
+{
+    bq25180_s *chg = board_charger();
+    if (chg == NULL) {
+        return ESP_ERR_NOT_SUPPORTED;
+    }
+    board_battery_s b;
+    board_battery(&b);
+    if (b.usb == 1) {
+        return ESP_ERR_INVALID_STATE;   /* USB would bring it straight back */
+    }
+    board_prepare_sleep();
+    (void)board_epd_power(false);
+    LOG_I("ship mode: off until the button or USB");
+    int32_t rc = bq25180_enter_ship_mode(chg);
+    if (rc != 0) {
+        LOG_E("ship mode: %s", strerror(-rc));
+        return ESP_FAIL;
+    }
+    /* The charger cuts power on its own time. Still running after that
+     * means USB (even a flickering connection) brought it straight back. */
+    vTaskDelay(pdMS_TO_TICKS(POWER_SHIP_WAIT_MS));
+    LOG_W("still powered after ship mode: USB present?");
+    charge_check();     /* undo the sleep settings */
+    return ESP_ERR_INVALID_STATE;
 }

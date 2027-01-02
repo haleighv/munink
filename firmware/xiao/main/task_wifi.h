@@ -2,8 +2,8 @@
  * task_wifi.h
  *
  * Wi-Fi station task. Connects to the network in secrets.h and keeps
- * reconnecting with backoff if the link drops. Shows link state on the
- * LED: fast blink while connecting, on once there's an IP.
+ * reconnecting with backoff if the link drops. Tells the LED task the
+ * link state: connecting (fading white) or connected (solid white).
  *
  * Notes:
  * - Enables the XIAO's RF switch (GPIO3 low) and picks the onboard

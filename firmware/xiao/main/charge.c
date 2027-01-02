@@ -11,6 +11,8 @@
 #include "charge.h"
 #include "board.h"
 #include "log.h"
+#include "task_display.h"
+#include "task_led.h"
 #include "task_utilities.h"
 
 #include <string.h>
@@ -50,6 +52,10 @@ static void apply(bq25180_s *chg, charge_decision_s d, bool force)
         LOG_E("charger write: %s", strerror(-err));
         return;     /* leave status.applied as it was: retried next pass */
     }
+    bool too_hot_or_cold = (d.zone == CHARGE_ZONE_HOT || d.zone == CHARGE_ZONE_COLD);
+    if (too_hot_or_cold && d.zone != status.applied.zone) {
+        (void)led_event(LED_EVENT_ERROR);
+    }
     if (force || d.zone != status.applied.zone || d.enable != status.applied.enable ||
         d.current_ma != status.applied.current_ma) {
         LOG_I("%s: %s, %u mA, %u mV", charge_zone_name(d.zone), d.enable ? "charging allowed" : "charging off",
@@ -64,18 +70,63 @@ static void read_temperature(void)
     status.temp_ok = (t != NULL) && tmp1075_read_mc(t, &status.temp_mc) == 0;
 }
 
+/* Log what the charger flagged since the last pass; any of it is an error
+ * on the light */
 static void log_faults(bq25180_s *chg)
 {
     bq25180_flags_s f;
     bq25180_status_s st;
+    bool fault = false;
     if (bq25180_read_flags(chg, &f) == 0) {
-        if (f.input_overvoltage)   { LOG_W("USB over voltage"); }
-        if (f.battery_overcurrent) { LOG_W("battery over current"); }
-        if (f.battery_uvlo)        { LOG_W("battery under voltage lockout"); }
-        if (f.thermal_regulation)  { LOG_W("charger hot, current reduced"); }
+        if (f.input_overvoltage)   { LOG_W("USB over voltage"); fault = true; }
+        if (f.battery_overcurrent) { LOG_W("battery over current"); fault = true; }
+        if (f.battery_uvlo)        { LOG_W("battery under voltage lockout"); fault = true; }
+        if (f.thermal_regulation)  { LOG_W("charger hot, current reduced"); fault = true; }
+        if (f.ts_fault)            { LOG_W("charger thermistor fault"); fault = true; }
     }
-    if (bq25180_read_status(chg, &st) == 0 && st.safety_timer_fault) {
+    if (board_charger_status(&st) == 0 && st.safety_timer_fault) {
         LOG_W("charge safety timer ran out; replug USB to restart");
+        fault = true;
+    }
+    if (fault) {
+        (void)led_event(LED_EVENT_ERROR);
+    }
+}
+
+/* Charging or full on the light, while USB is in */
+void charge_update_led(void)
+{
+    bq25180_status_s st;
+    if (board_charger_status(&st) != 0) {
+        return;
+    }
+    led_power_t p = LED_POWER_BATTERY;
+    if (st.input_good) {
+        if (st.charge == BQ25180_CHARGE_CONSTANT_CURRENT || st.charge == BQ25180_CHARGE_CONSTANT_VOLTAGE) {
+            p = LED_POWER_CHARGING;
+        } else if (st.charge == BQ25180_CHARGE_DONE && status.applied.enable && !status.manual_off) {
+            p = LED_POWER_FULL;     /* "done or off": only full if charging is allowed */
+        }
+    }
+    (void)led_set_power(p);
+}
+
+/* Two passes in a row on battery at or under the limit: show it, then the
+ * display task turns the unit off (ship mode; USB turns it back on) */
+static void check_low_battery(void)
+{
+    static uint8_t low_passes;
+    static bool    done;
+    board_battery_s b;
+    board_battery(&b);
+    bool low = (b.usb != 1) &&
+               ((b.percent >= 0 && b.percent <= CHARGE_LOW_PERCENT) || (b.mv > 0 && b.mv < CHARGE_LOW_MV));
+    low_passes = low ? low_passes + 1 : 0;
+    if (low_passes >= 2 && !done) {
+        done = true;
+        LOG_W("battery low (%ld %%, %ld mV): turning off", (long)b.percent, (long)b.mv);
+        (void)led_event(LED_EVENT_LOW_BATTERY);
+        (void)display_request(DISP_REQ_LOW_BATTERY);
     }
 }
 
@@ -132,6 +183,8 @@ void charge_check(void)
     log_faults(chg);
     gauge_upkeep();
     xSemaphoreGive(lock);
+    charge_update_led();
+    check_low_battery();
 }
 
 void charge_prepare_sleep(void)

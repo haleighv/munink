@@ -11,6 +11,7 @@
  */
 #define LOG_TAG "main"
 #include "board.h"
+#include "clock.h"
 #include "crash.h"
 #include "factory.h"
 #include "log.h"
@@ -29,6 +30,7 @@ void app_main(void)
 {
     LOG_I("munink %s", esp_app_get_description()->version);
     power_log_wake();
+    clock_init();                       /* time zone; wake time if the clock survived */
     crash_log_boot();                   /* warn if the last reset was a crash */
 
     /* NVS holds the Wi-Fi config and RF calibration */

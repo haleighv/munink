@@ -34,7 +34,6 @@
 
 #define BACKOFF_MIN_MS      1000
 #define BACKOFF_MAX_MS      30000
-#define LED_CONNECTING_MS   200             /* fast blink while connecting */
 
 #define BIT_CONNECTED       BIT0
 #define BIT_DISCONNECTED    BIT1
@@ -134,7 +133,7 @@ void task_wifi(void *arg)
     task_sync();
 
     /* Start after sync so the LED task is ready for our blink request */
-    led_blink(LED_CONNECTING_MS);
+    led_set_net(LED_NET_CONNECTING);
     LOG_I("connecting to %s", ssid);
     ESP_ERROR_CHECK(esp_wifi_start());      /* STA_START -> connect */
 
@@ -145,11 +144,11 @@ void task_wifi(void *arg)
 
         if (bits & BIT_CONNECTED) {
             backoff_ms = BACKOFF_MIN_MS;
-            led_on();
+            led_set_net(LED_NET_CONNECTED);
         }
         if (bits & BIT_DISCONNECTED) {
             reconnects++;
-            led_blink(LED_CONNECTING_MS);
+            led_set_net(LED_NET_CONNECTING);
             LOG_I("reconnecting in %lu ms", (unsigned long)backoff_ms);
             vTaskDelay(pdMS_TO_TICKS(backoff_ms));
             backoff_ms = (backoff_ms * 2 > BACKOFF_MAX_MS) ? BACKOFF_MAX_MS : backoff_ms * 2;

@@ -54,6 +54,45 @@ static void centered(fb_s *fb, int y, const font_s *font, const char *s)
     fb_draw_text(fb, (x > 0) ? x : 0, y, font, s, FB_BLACK);
 }
 
+/* True if nothing is drawn in the rectangle */
+static bool is_clear(const fb_s *fb, int x, int y, int w, int h)
+{
+    for (int yy = y; yy < y + h; yy++) {
+        for (int xx = x; xx < x + w; xx++) {
+            if (fb_get_pixel(fb, xx, yy) == FB_BLACK) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+/* Right-aligned at the top-right, row 0 or 1; skipped if the spot is taken */
+static void corner_line(fb_s *fb, int row, const char *s)
+{
+    const int clearance = 4;
+    int w = fb_text_width(&font_bold16, s);
+    int x = fb_width(fb) - MARGIN - w;
+    int y = 2 + row * (font_bold16.height + 1);
+    if (x - clearance >= 0 && is_clear(fb, x - clearance, y, w + clearance, font_bold16.height)) {
+        fb_draw_text(fb, x, y, &font_bold16, s, FB_BLACK);
+    }
+}
+
+void bus_view_status(fb_s *fb, const bus_view_status_s *st)
+{
+    char buf[24];
+    int row = 0;
+    if (st->battery_pct >= 0) {
+        snprintf(buf, sizeof(buf), "%d%%", st->battery_pct > 100 ? 100 : st->battery_pct);
+        corner_line(fb, row++, buf);
+    }
+    if (st->woke != NULL && st->woke[0] != '\0') {
+        snprintf(buf, sizeof(buf), "woke %s", st->woke);
+        corner_line(fb, row, buf);
+    }
+}
+
 void bus_view_message(fb_s *fb, const char *title, const char *detail)
 {
     fb_init(fb, FB_ROT_LANDSCAPE);

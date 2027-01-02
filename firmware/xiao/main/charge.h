@@ -3,8 +3,8 @@
  *
  * Charging and fuel gauge upkeep on rev A (the prototype has neither, and
  * every call here does nothing on it):
- * - temperature limits from lib/charge_policy (the charger has no
- *   thermistor: its TS pin is the button)
+ * - temperature limits from lib/charge_policy, backing up the charger's
+ *   own limits from RT1 on its TS pin
  * - charger faults logged, and the safety timer set for a 2000 mAh cell
  * - the gauge's temperature compensation kept current, and its settings
  *   put back if it reports a power-on reset
@@ -31,6 +31,8 @@ extern "C" {
 #define CHARGE_CURRENT_MA   300     /* 0.15 C for the 2000 mAh cell */
 #define CHARGE_VOLTAGE_MV   4200
 #define CHARGE_CHECK_S      30
+#define CHARGE_LOW_PERCENT  3       /* turn off at or under this, on battery */
+#define CHARGE_LOW_MV       3350    /* or under this if the gauge has no % */
 
 typedef struct {
     charge_decision_s applied;      /* what the charger is set to now */
@@ -43,8 +45,13 @@ typedef struct {
 /* After board_init(): set the charger up and apply the limits once */
 void charge_init(void);
 
-/* One pass: temperature, limits, faults, gauge upkeep */
+/* One pass: temperature, limits, faults, gauge upkeep, the light's
+ * charging state, and the low battery turn-off */
 void charge_check(void);
+
+/* Charging / full / battery on the light, from the charger's status now
+ * (task_button calls it on each charger interrupt) */
+void charge_update_led(void);
 
 /* Before deep sleep: nothing runs the limits while asleep, so if USB is
  * in, leave the charger on the gentle (unknown temperature) settings */

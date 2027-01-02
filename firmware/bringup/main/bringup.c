@@ -52,13 +52,13 @@ static const char *TAG = "bringup";
 #define PIN_SENS_ALERT  2   /* MAX17048 ~ALRT and TMP1075 ALERT, R10 pull-up */
 #define PIN_EPD_PWR     3   /* TPS22917 ON, high = panel powered, R11 pull-down */
 #define PIN_BTN2        4   /* J8 spare button, R20 pull-up */
-#define PIN_LED_B       5   /* headlight blue, low = on */
+#define PIN_LED_B       15  /* headlight blue leg (board G line, see xiao board.h), low = on */
 #define PIN_SDA         6
 #define PIN_SCL         7
 #define PIN_IO8         8   /* strap, R7 pull-up */
 #define PIN_BOOT        9   /* SW1, R6 pull-up */
 #define PIN_LED_R       14
-#define PIN_LED_G       15
+#define PIN_LED_G       5
 #define PIN_EPD_MOSI    18
 #define PIN_EPD_SCK     19
 #define PIN_EPD_CS      20

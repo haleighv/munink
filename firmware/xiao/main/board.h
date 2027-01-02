@@ -63,11 +63,17 @@
 #define PIN_ACCEL_INT1      0       /* LIS2DW12 INT1, push-pull, active high */
 #define PIN_CHG_INT         1       /* BQ25180 ~INT, open drain */
 #define PIN_SENS_ALERT      2       /* MAX17048 ~ALRT + TMP1075 ALERT, open drain */
+#define PIN_BTN2            4       /* J8 button to GND, R20 pull-up: the rear button */
 
-/* Headlights, common anode: low = on. task_led drives IO15 (green). */
+/* Headlights, common anode: low = on.
+ * J6 runs A R G B, but the Kingbright LED's legs run R A B G (red by the flat).
+ * Each LED is wired with only red and anode crossed, legs 3 and 4 straight
+ * across, so the blue leg lands on the board's G line (IO15, 220R) and the
+ * green leg on its B line (IO5, 100R). These names are the LED colors, so
+ * green drives IO5 and blue drives IO15. */
 #define PIN_LED_R           14
-#define PIN_LED_G           15
-#define PIN_LED_B           5
+#define PIN_LED_G           5
+#define PIN_LED_B           15
 #define HEADLIGHT_PWM_HZ    5000    /* above flicker, fine for 10-bit LEDC */
 
 /* Turning the panel on from USB alone browns out rev A (the load switch's
@@ -146,6 +152,19 @@ int32_t board_battery_mv(void);
 bq25180_s   *board_charger(void);
 max17048_s  *board_gauge(void);
 tmp1075_s   *board_temperature(void);
+
+/* Rev A button timing, as set in the charger (see lib/button.h) */
+#define BOARD_BUTTON_WAKE1_MS   300
+#define BOARD_BUTTON_WAKE2_MS   2000
+#define BOARD_BUTTON_LONG_S     5
+
+/* The one way to read the charger's status. Its WAKE1/WAKE2 flags clear
+ * on read, so every read goes through here and any flags it finds are
+ * handed to the button hook (task_button). -ENODEV without a charger. */
+int32_t board_charger_status(bq25180_status_s *st);
+
+typedef void (*board_button_hook_t)(bool wake1, bool wake2);
+void board_set_button_hook(board_button_hook_t hook);
 
 /* The RGB headlights (both share the three lines). NULL on the prototype.
  * Owned by the LED task: go through task_led.h rather than calling the

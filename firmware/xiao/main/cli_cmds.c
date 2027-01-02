@@ -25,6 +25,9 @@
 #include "settings.h"
 #include "task_display.h"
 #include "task_led.h"
+#if CONFIG_MUNINK_REVA
+#include "task_button.h"
+#endif
 #include "task_transit.h"
 #include "task_wifi.h"
 
@@ -114,13 +117,63 @@ static cli_status_t cmd_heap(cli_s *cli, int argc, char **argv)
     return CLI_OK;
 }
 
-/* Goes through the LED task like everything else, so the CLI and the
- * Wi-Fi task can't fight over the pin. Wi-Fi will take it back on its
- * next state change. */
+/* Goes through the LED task like everything else. on/off/blink/color
+ * take the light over until "led auto"; net/power/event feed the pattern
+ * as if the state had changed, to try each look (the real state takes
+ * over again at its next change). */
 static cli_status_t cmd_led(cli_s *cli, int argc, char **argv)
 {
     led_mode_t mode;
     uint16_t   period = 0;
+
+    if (argc == 1 || (argc == 2 && strcmp(argv[1], "status") == 0)) {
+        led_status_s st;
+        led_get_status(&st);
+        if (st.manual) {
+            cli_printf(cli, "by hand: %s (\"led auto\" to hand back)\r\n", led_mode_name(st.mode));
+        }
+        cli_printf(cli, "net %s, power %s, event %s\r\n", led_net_name(st.net), led_power_name(st.power),
+                   led_event_name(st.event));
+        return CLI_OK;
+    }
+    if (argc == 2 && strcmp(argv[1], "auto") == 0) {
+        (void)led_auto();
+        return CLI_OK;
+    }
+    if (argc == 3 && strcmp(argv[1], "event") == 0) {
+        led_event_t ev;
+        if (!led_event_from_str(argv[2], &ev)) {
+            cli_printf(cli, "events: fetched button error low-battery\r\n");
+            return CLI_OK;
+        }
+        (void)led_auto();
+        (void)led_event(ev);
+        return CLI_OK;
+    }
+    if (argc == 3 && strcmp(argv[1], "net") == 0) {
+        static const char *const nets[] = { "none", "connecting", "connected", "setup" };
+        for (int i = 0; i < 4; i++) {
+            if (strcmp(argv[2], nets[i]) == 0) {
+                (void)led_auto();
+                (void)led_set_net((led_net_t)i);
+                return CLI_OK;
+            }
+        }
+        cli_printf(cli, "net: none connecting connected setup\r\n");
+        return CLI_OK;
+    }
+    if (argc == 3 && strcmp(argv[1], "power") == 0) {
+        static const char *const powers[] = { "battery", "charging", "full" };
+        for (int i = 0; i < 3; i++) {
+            if (strcmp(argv[2], powers[i]) == 0) {
+                (void)led_auto();
+                (void)led_set_power((led_power_t)i);
+                return CLI_OK;
+            }
+        }
+        cli_printf(cli, "power: battery charging full\r\n");
+        return CLI_OK;
+    }
 
     if (argc >= 2 && (strcmp(argv[1], "color") == 0 || strcmp(argv[1], "brightness") == 0)) {
         if (!led_has_color()) {
@@ -137,9 +190,16 @@ static cli_status_t cmd_led(cli_s *cli, int argc, char **argv)
             return CLI_OK;
         }
         headlight_rgb_s c;
-        if (argc == 3) {
+        if (argc == 3 && (strncasecmp(argv[2], "0x", 2) == 0 || argv[2][0] == '#')) {
+            const char *hex = argv[2] + ((argv[2][0] == '#') ? 1 : 2);
+            unsigned long v = strtoul(hex, &end, 16);
+            if (strlen(hex) != 6 || *end != '\0') {
+                return CLI_ERR_ARGS;
+            }
+            c = (headlight_rgb_s){ (uint8_t)(v >> 16), (uint8_t)(v >> 8), (uint8_t)v };
+        } else if (argc == 3) {
             if (headlight_color_by_name(argv[2], &c) != 0) {
-                cli_printf(cli, "colors: off white red green blue amber yellow cyan magenta, or r g b\r\n");
+                cli_printf(cli, "colors: off white red green blue amber yellow cyan magenta, 0xrrggbb, or r g b\r\n");
                 return CLI_OK;
             }
         } else if (argc == 5) {
@@ -175,6 +235,36 @@ static cli_status_t cmd_led(cli_s *cli, int argc, char **argv)
     }
     return CLI_OK;
 }
+
+#if CONFIG_MUNINK_REVA
+/* Gesture counts, or act out one without touching the button */
+static cli_status_t cmd_button(cli_s *cli, int argc, char **argv)
+{
+    if (argc == 2) {
+        button_gesture_t g;
+        if (!button_gesture_from_str(argv[1], &g)) {
+            return CLI_ERR_ARGS;
+        }
+        cli_printf(cli, "%s\r\n", button_simulate(g) ? "sent" : "button task not running");
+        return CLI_OK;
+    }
+    if (argc != 1) {
+        return CLI_ERR_ARGS;
+    }
+    button_stats_s st;
+    button_get_stats(&st);
+    for (int i = 1; i < BUTTON_GESTURE_COUNT; i++) {
+        cli_printf(cli, "%-13s %lu\r\n", button_gesture_name((button_gesture_t)i), (unsigned long)st.counts[i]);
+    }
+    cli_printf(cli, "%-13s %lu\r\n", "interrupts", (unsigned long)st.interrupts);
+    if (st.last != BUTTON_NONE) {
+        uint32_t ago = (uint32_t)(xTaskGetTickCount() * portTICK_PERIOD_MS) - st.last_ms;
+        cli_printf(cli, "last: %s, %lu.%lu s ago\r\n", button_gesture_name(st.last),
+                   (unsigned long)(ago / 1000), (unsigned long)(ago % 1000 / 100));
+    }
+    return CLI_OK;
+}
+#endif
 
 static cli_status_t cmd_wifi(cli_s *cli, int argc, char **argv)
 {
@@ -234,6 +324,7 @@ static cli_status_t cmd_disp(cli_s *cli, int argc, char **argv)
         [DISP_REQ_CLEAR]  = "clear",
         [DISP_REQ_TEST]   = "test",
         [DISP_REQ_SPLASH] = "splash",
+        [DISP_REQ_STATUS] = "status",
     };
     if (argc != 2) {
         return CLI_ERR_ARGS;
@@ -755,12 +846,15 @@ static const cli_cmd_s root_rows[] = {
     CLI_CMD("charger",  "charger [on|off|current <mA>|limit <mA>|registers|ship]", "charge state, limits, faults", cmd_charger, D),
 #endif
     CLI_CMD("config",   "config [set <key> <value> | clear <key|all>]", "show or change settings", cmd_config, U),
-    CLI_CMD("display",  "display <bus|clear|test|splash>", "redraw the e-paper",       cmd_disp,     D),
+    CLI_CMD("display",  "display <bus|clear|test|splash|status>", "redraw the e-paper",       cmd_disp,     D),
     CLI_GROUP("flash",  "partitions, core dump, factory data", &flash_table, NULL,     D),
 #if CONFIG_MUNINK_REVA
     CLI_CMD("gauge",    "gauge [quickstart|clear|registers]", "battery voltage, charge %, rate", cmd_gauge, D),
 #endif
-    CLI_CMD("led",      "led <on|off|blink> [ms] | color <name|r g b> | brightness <%>", "status light", cmd_led, D),
+    CLI_CMD("led",      "led [status|auto] | <on|off|blink> [ms] | color <name|0xrrggbb|r g b> | brightness <%> | event <name> | net <state> | power <state>", "status light", cmd_led, D),
+#if CONFIG_MUNINK_REVA
+    CLI_CMD("button",   "button [click|press|long-press|hold-on-boot|down]", "gesture counts, or act one out", cmd_button, D),
+#endif
     CLI_CMD("lock",     "lock",                     "back to the user level",          cmd_lock,     D),
     CLI_CMD("setup",    "setup",                    "restart into Wi-Fi setup mode",   cmd_setup,    U),
     CLI_CMD("shutdown", "shutdown",                 "off until shaken, shows an off screen", cmd_shutdown, U),

@@ -14,6 +14,8 @@
 #include <stddef.h>
 #define LOG_TAG "transit"
 #include "task_transit.h"
+#include "clock.h"
+#include "task_led.h"
 #include "gzip.h"
 #include "log.h"
 #include "settings.h"
@@ -216,8 +218,11 @@ void task_transit(void *arg)
 
         if (rc == 0) {
             confirm_firmware_once();
+            clock_set_utc(arrivals.now_utc);    /* the server's time: our clock */
+            (void)led_event(LED_EVENT_FETCHED);
             LOG_I("%u arrivals", arrivals.count);
         } else {
+            (void)led_event(LED_EVENT_ERROR);
             LOG_W("fetch failed: %d", rc);
         }
     }

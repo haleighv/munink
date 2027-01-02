@@ -21,10 +21,12 @@
 #include "log.h"
 #include "spi_bus.h"
 
+#include <errno.h>
 #include <string.h>
 
 #include "driver/gpio.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 #include "freertos/task.h"
 
 _Static_assert(FB_BYTES == SSD1680_FRAME_BYTES, "fb.h layout must match the panel RAM");
@@ -53,6 +55,8 @@ static max17048_s  gauge;
 static tmp1075_s   temperature;
 static headlight_s headlight;
 static bool        charger_ok, gauge_ok, temperature_ok, headlight_ok;
+static SemaphoreHandle_t charger_lock;
+static board_button_hook_t button_hook;
 #else
 static adxl362_s   accel;
 #endif
@@ -83,6 +87,8 @@ static esp_err_t epd_bringup(void)
 
 static void charger_bringup(void)
 {
+    charger_lock = xSemaphoreCreateMutex();
+    configASSERT(charger_lock != NULL);
     int32_t rc = bq25180_init(&charger, esp32_i2c_hal(&i2c));
     if (rc != 0) {
         LOG_E("charger init: %s", strerror(-rc));
@@ -93,14 +99,24 @@ static void charger_bringup(void)
      * Current and voltage are charge.c's job (temperature limits). */
     rc = bq25180_set_watchdog(&charger, BQ25180_WATCHDOG_OFF);
     if (rc == 0) {
-        rc = bq25180_set_interrupts(&charger, BQ25180_INT_DEFAULT);
+        /* Charge state changes too, so the light follows plug in, charging
+         * and done without waiting for charge.c's next pass */
+        rc = bq25180_set_interrupts(&charger, BQ25180_INT_DEFAULT | BQ25180_INT_CHARGE_STATUS);
+    }
+    if (rc == 0) {
+        /* Button timing for the gestures (task_button.c). The long press
+         * only interrupts: the firmware decides what it does (turn off),
+         * so the charger's own action is none. */
+        rc = bq25180_set_button(&charger, true, BOARD_BUTTON_WAKE1_MS, BOARD_BUTTON_WAKE2_MS,
+                                BOARD_BUTTON_LONG_S, BQ25180_LONG_PRESS_NONE, false);
     }
     if (rc != 0) {
         LOG_E("charger setup: %s", strerror(-rc));
         return;
     }
     charger_ok = true;
-    LOG_I("charger: watchdog off");
+    LOG_I("charger: watchdog off, button %u/%u ms, long press %u s",
+          BOARD_BUTTON_WAKE1_MS, BOARD_BUTTON_WAKE2_MS, BOARD_BUTTON_LONG_S);
 }
 
 static void temperature_bringup(void)
@@ -188,7 +204,7 @@ void board_battery(board_battery_s *out)
         out->percent = pct;
     }
     bq25180_status_s st;
-    if (charger_ok && bq25180_read_status(&charger, &st) == 0) {
+    if (board_charger_status(&st) == 0) {
         out->usb = st.input_good ? 1 : 0;
         out->charging = (st.charge == BQ25180_CHARGE_DONE) ? 2 : (st.charge == BQ25180_CHARGE_NOT_CHARGING) ? 0 : 1;
     }
@@ -196,6 +212,26 @@ void board_battery(board_battery_s *out)
     if (temperature_ok && tmp1075_read_mc(&temperature, &mc) == 0) {
         out->board_mc = mc;
     }
+}
+
+void board_set_button_hook(board_button_hook_t hook)
+{
+    button_hook = hook;
+}
+
+int32_t board_charger_status(bq25180_status_s *st)
+{
+    if (!charger_ok) {
+        return -ENODEV;
+    }
+    xSemaphoreTake(charger_lock, portMAX_DELAY);
+    int32_t rc = bq25180_read_status(&charger, st);
+    board_button_hook_t hook = button_hook;
+    xSemaphoreGive(charger_lock);
+    if (rc == 0 && hook != NULL && (st->wake1 || st->wake2)) {
+        hook(st->wake1, st->wake2);     /* the flags clear on read: pass them on */
+    }
+    return rc;
 }
 
 void board_prepare_sleep(void)
@@ -330,6 +366,17 @@ int32_t board_battery_mv(void)
 void board_battery(board_battery_s *out)
 {
     *out = (board_battery_s){ -1, -1, -1, -1, -1 };
+}
+
+void board_set_button_hook(board_button_hook_t hook)
+{
+    (void)hook;
+}
+
+int32_t board_charger_status(bq25180_status_s *st)
+{
+    (void)st;
+    return -ENODEV;
 }
 
 void board_prepare_sleep(void)

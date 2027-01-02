@@ -57,10 +57,19 @@ void power_check_wake(void);
  * Does not return on success; returns the error if arming failed. */
 esp_err_t power_deep_sleep(void);
 
-/* Off: deep sleep until a hard shake (POWER_SHAKE_THRESH_MG). Does not
+/* Off: deep sleep until a hard shake (POWER_SHAKE_THRESH_MG), or on rev A
+ * the J8 button (which also wakes it from the ordinary deep sleep). Does not
  * return on success. Call from the display task (task_display does, after
  * drawing the off screen) so the panel isn't mid-refresh. */
 esp_err_t power_shutdown(void);
+
+/* Rev A: off for good, drawing about 3 uA, until the button is pressed or
+ * USB is plugged in (the charger's ship mode). Doesn't return on success.
+ * ESP_ERR_INVALID_STATE if USB is in, or if power is still up
+ * POWER_SHIP_WAIT_MS later (USB came back, or a flaky connection);
+ * ESP_ERR_NOT_SUPPORTED without a charger (the prototype). */
+#define POWER_SHIP_WAIT_MS  3000
+esp_err_t power_ship_mode(void);
 
 /* True on the boot after a shutdown, so the display can treat it like a
  * power-on (splash) rather than a tap wake */

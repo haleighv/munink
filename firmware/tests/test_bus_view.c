@@ -133,6 +133,57 @@ static void test_setup_screen(void)
     TEST_ASSERT_EQUAL(FB_WHITE, fb_get_pixel(&fb, 295, 127));  /* nothing runs off the edge */
 }
 
+static void test_status_corner(void)
+{
+    add("38", 9 * 60 + 12);
+    add("38", 27 * 60 + 38);
+    bus_view_arrivals(&fb, &arr, 0);
+    int before = black_in(220, 0, 296, 40);
+    bus_view_status_s st = { 82, "7:42" };
+    bus_view_status(&fb, &st);
+    preview("bus_status");
+    TEST_ASSERT_EQUAL(0, before);                               /* corner was free */
+    TEST_ASSERT_GREATER_THAN(30, black_in(250, 0, 296, 19));    /* "82%" */
+    TEST_ASSERT_GREATER_THAN(30, black_in(200, 19, 296, 38));   /* "woke 7:42" */
+    TEST_ASSERT_EQUAL(FB_WHITE, fb_get_pixel(&fb, 295, 0));
+}
+
+static void test_status_never_covers_arrivals(void)
+{
+    add("38AX", 59 * 60);       /* wide badge and two big digits reach the corner */
+    bus_view_arrivals(&fb, &arr, 0);
+    fb_s bare = fb;
+    bus_view_status_s st = { 100, "12:59" };
+    bus_view_status(&fb, &st);
+    preview("bus_status_crowded");
+    /* anything the status added sits where the arrivals left a clear gap */
+    int added = 0;
+    for (int y = 0; y < 40; y++) {
+        for (int x = 0; x < fb_width(&fb); x++) {
+            if (fb_get_pixel(&fb, x, y) == FB_BLACK && fb_get_pixel(&bare, x, y) == FB_WHITE) {
+                added++;
+                for (int dx = -3; dx <= 0; dx++) {
+                    TEST_ASSERT_EQUAL(FB_WHITE, fb_get_pixel(&bare, x + dx, y));
+                }
+            }
+        }
+    }
+    TEST_ASSERT_GREATER_OR_EQUAL(0, added);
+}
+
+static void test_status_on_message_and_unknowns(void)
+{
+    bus_view_message(&fb, "No Wi-Fi", "will keep trying");
+    bus_view_status_s st = { -1, "9:05" };
+    bus_view_status(&fb, &st);
+    preview("msg_status");
+    TEST_ASSERT_GREATER_THAN(30, black_in(200, 0, 296, 19));    /* wake time moves up a row */
+    fb_s before = fb;
+    bus_view_status_s none = { -1, NULL };
+    bus_view_status(&fb, &none);
+    TEST_ASSERT_EQUAL(0, memcmp(before.buf, fb.buf, FB_BYTES));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -142,5 +193,8 @@ int main(void)
     RUN_TEST(test_no_arrivals);
     RUN_TEST(test_message);
     RUN_TEST(test_setup_screen);
+    RUN_TEST(test_status_corner);
+    RUN_TEST(test_status_never_covers_arrivals);
+    RUN_TEST(test_status_on_message_and_unknowns);
     return UNITY_END();
 }

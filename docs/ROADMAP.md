@@ -89,13 +89,26 @@ Ordered by what's needed before a unit leaves the house.
 
 - [ ] **Screen retention.** The panel pushes in when the front is pressed.
       Add a printed backer that presses it forward through thin foam.
-- [ ] **Enclosure for the custom PCB:** standoffs, USB-C, two 3.1 mm holes
-      in the headlights, and a hole for the rear button beside the USB-C.
+- [x] **Enclosure for the custom PCB:** the Muni-style design in
+      `hardware/cad/muni_style/` (standoffs, USB-C, 5 mm headlight holders,
+      12 mm rear button), passing the QA in `hardware/cad/QA.md`. Not printed yet.
 - [ ] **Thermal policy.** Charger thermistor plus the C6's internal sensor.
       No charging below 0 C or above 45 C; warn when it sits in hot sun.
       The panel is rated 0 to 50 C.
 - [ ] **Testing:** sleep current, battery life, charge and thermal behavior,
       Wi-Fi range, drop.
+
+## If the board is ever respun
+
+- [ ] **J6 pin order.** Match the LED's legs: R A B G per LED (red by the
+      flat), not A R G B, so each LED wires straight across. Then set
+      `PIN_LED_G`/`PIN_LED_B` in `xiao/main/board.h` back to the board's net
+      names, and give green 220R and blue 100R again.
+
+- [ ] **Rear button on a GPIO.** J7 sits on the charger's TS/MR pin,
+      which only reports hold times (no release), so the rear button
+      moved to J8 (IO4). If the charger's button wake is still wanted,
+      drive TS/MR from the same button through a small transistor.
 
 ## Open decisions
 

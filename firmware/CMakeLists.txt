@@ -70,6 +70,14 @@ add_library(charge_policy lib/charge_policy.c)  # charging temperature zones
 target_include_directories(charge_policy PUBLIC lib)
 target_compile_options(charge_policy PRIVATE -Wall -Wextra -Wpedantic)
 
+add_library(led_pattern lib/led_pattern.c)  # status light: state to color
+target_include_directories(led_pattern PUBLIC lib)
+target_compile_options(led_pattern PRIVATE -Wall -Wextra -Wpedantic)
+
+add_library(button lib/button.c)            # button gestures from the charger's timer
+target_include_directories(button PUBLIC lib)
+target_compile_options(button PRIVATE -Wall -Wextra -Wpedantic)
+
 # --- Drivers: portable, talk only through lib/hal interfaces ---
 add_library(hal INTERFACE)                  # header-only interfaces (spi, gpio, time, accel)
 target_include_directories(hal INTERFACE lib/hal)
@@ -170,3 +178,11 @@ endforeach()
 add_executable(test_charge_policy tests/test_charge_policy.c)
 target_link_libraries(test_charge_policy PRIVATE charge_policy unity)
 add_test(NAME test_charge_policy COMMAND test_charge_policy)
+
+add_executable(test_led_pattern tests/test_led_pattern.c)
+target_link_libraries(test_led_pattern PRIVATE led_pattern unity)
+add_test(NAME test_led_pattern COMMAND test_led_pattern)
+
+add_executable(test_button tests/test_button.c)
+target_link_libraries(test_button PRIVATE button unity)
+add_test(NAME test_button COMMAND test_button)

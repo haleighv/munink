@@ -26,21 +26,25 @@
 #include "task_display.h"
 #include "board.h"
 #include "bus_view.h"
+#include "clock.h"
 #include "fb.h"
 #include "log.h"
 #include "mode.h"
 #include "power.h"
 #include "splash.h"
+#include "task_led.h"
 #include "task_setup.h"
 #include "task_transit.h"
 #include "task_utilities.h"
 #include "task_wifi.h"
 
+#include <stdio.h>
 #include <string.h>
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
+#include "esp_app_desc.h"
 #include "esp_attr.h"
 #include "esp_system.h"
 
@@ -50,6 +54,8 @@
 #define FETCH_WAIT_MS       15000
 #define FULL_EVERY          30          /* partial updates between full refreshes */
 #define REQ_QUEUE_DEPTH     4
+#define STATUS_SHOW_MS      10000       /* status screen, then back to arrivals */
+#define LOW_BATTERY_SHOW_MS 3000        /* red on the light this long before off */
 
 static QueueHandle_t req_queue;
 static fb_s          fb;
@@ -109,6 +115,7 @@ static void show(const uint8_t *frame)
     if (err != 0) {
         LOG_E("draw failed: %s", strerror(-err));
         prev_valid = false;         /* unknown glass state: next draw is full */
+        (void)led_event(LED_EVENT_ERROR);
         return;
     }
     memcpy(prev, frame, FB_BYTES);
@@ -149,6 +156,37 @@ static void fetch(transit_result_s *r)
     LOG_W("fetch timed out");
 }
 
+/* Battery and wake time in the corner of whatever's in fb */
+static void draw_status_corner(void)
+{
+    board_battery_s b;
+    board_battery(&b);
+    char woke[12];
+    clock_format_hm(clock_wake_utc(), woke, sizeof(woke));
+    bus_view_status_s st = { (int)b.percent, woke };
+    bus_view_status(&fb, &st);
+}
+
+/* Button press: battery, Wi-Fi, wake time, firmware version */
+static void draw_status_screen(void)
+{
+    board_battery_s b;
+    board_battery(&b);
+    char title[32];
+    char woke[12];
+    char detail[96];
+    if (b.percent >= 0) {
+        snprintf(title, sizeof(title), "Battery %ld%%%s", (long)b.percent,
+                 (b.charging == 1) ? "+" : "");
+    } else {
+        snprintf(title, sizeof(title), "munink");
+    }
+    clock_format_hm(clock_wake_utc(), woke, sizeof(woke));
+    snprintf(detail, sizeof(detail), "%s, woke %s, %s", wifi_is_connected() ? "Wi-Fi ok" : "no Wi-Fi",
+             woke[0] ? woke : "?", esp_app_get_description()->version);
+    bus_view_message(&fb, title, detail);
+}
+
 static void update_arrivals(uint32_t not_before_ms)
 {
     transit_result_s r;
@@ -166,6 +204,8 @@ static void update_arrivals(uint32_t not_before_ms)
             bus_view_message(&fb, "No bus data", "511 fetch failed, retrying");
         }
     }
+
+    draw_status_corner();
 
     /* Let the splash stay up SPLASH_MIN_MS */
     uint32_t now = uptime_ms();
@@ -204,13 +244,50 @@ static void handle(disp_req_t req)
     case DISP_REQ_OFF:
         /* E-paper keeps its image unpowered, so say it's off rather than
          * leave stale arrivals on the glass */
+#ifdef PIN_BTN2
+        bus_view_message(&fb, "Off", "press the button or shake");
+#else
         bus_view_message(&fb, "Off", "shake to turn on");
+#endif
         show(fb.buf);
         if (power_shutdown() != ESP_OK) {
             bus_view_message(&fb, "Shutdown failed", "see the log");
             show(fb.buf);
         }
         break;
+    case DISP_REQ_STATUS:
+        draw_status_screen();
+        show(fb.buf);
+        break;
+    case DISP_REQ_OFF_BUTTON:
+        /* Deep sleep rather than the charger's ship mode: the J8 button
+         * can wake the C6, but not the charger */
+        bus_view_message(&fb, "Off", "press the button to turn on");
+        show(fb.buf);
+        if (power_shutdown() != ESP_OK) {
+            bus_view_message(&fb, "Shutdown failed", "see the log");
+            show(fb.buf);
+        }
+        break;
+    case DISP_REQ_LOW_BATTERY: {
+        uint32_t t0 = uptime_ms();
+        bus_view_message(&fb, "Battery low", "plug in USB to charge");
+        show(fb.buf);
+        uint32_t spent = uptime_ms() - t0;
+        if (spent < LOW_BATTERY_SHOW_MS) {
+            vTaskDelay(pdMS_TO_TICKS(LOW_BATTERY_SHOW_MS - spent));
+        }
+        esp_err_t err = power_ship_mode();
+        if (err == ESP_ERR_INVALID_STATE) {
+            LOG_I("USB plugged in: staying on");
+            break;
+        }
+        LOG_W("ship mode: %s, shake-off instead", esp_err_to_name(err));
+        if (power_shutdown() != ESP_OK) {
+            LOG_E("shutdown failed");
+        }
+        break;
+    }
     default:
         LOG_W("unknown request %d", (int)req);
         break;
@@ -280,6 +357,8 @@ void task_display(void *arg)
             handle((disp_req_t)req);
             if (req == DISP_REQ_BUS) {
                 next_update = uptime_ms() + UPDATE_MS;
+            } else if (req == DISP_REQ_STATUS) {
+                next_update = uptime_ms() + STATUS_SHOW_MS;     /* then back to arrivals */
             }
         } else {
             update_arrivals(0);

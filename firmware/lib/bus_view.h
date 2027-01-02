@@ -36,6 +36,17 @@ void bus_view_arrivals(fb_s *fb, const transit_arrivals_s *a, int64_t age_s);
  * detail may be NULL. */
 void bus_view_message(fb_s *fb, const char *title, const char *detail);
 
+/* Battery and wake time in the top-right corner, drawn over a screen
+ * that's already there (arrivals or a message). battery_pct -1 and woke
+ * NULL leave that line out. A line is skipped if the screen already has
+ * something where it would go, so it never covers the arrivals. */
+typedef struct {
+    int         battery_pct;
+    const char *woke;       /* e.g. "7:42" */
+} bus_view_status_s;
+
+void bus_view_status(fb_s *fb, const bus_view_status_s *st);
+
 /* Setup mode instructions: join the ap_ssid network, then open url (a
  * captive portal usually opens it by itself). */
 void bus_view_setup(fb_s *fb, const char *ap_ssid, const char *url);

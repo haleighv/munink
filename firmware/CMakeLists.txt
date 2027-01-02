@@ -74,6 +74,10 @@ add_library(led_pattern lib/led_pattern.c)  # status light: state to color
 target_include_directories(led_pattern PUBLIC lib)
 target_compile_options(led_pattern PRIVATE -Wall -Wextra -Wpedantic)
 
+add_library(flashlog lib/flashlog.c)        # log records in a ring of flash sectors
+target_include_directories(flashlog PUBLIC lib)
+target_compile_options(flashlog PRIVATE -Wall -Wextra -Wpedantic)
+
 add_library(button lib/button.c)            # button gestures from the charger's timer
 target_include_directories(button PUBLIC lib)
 target_compile_options(button PRIVATE -Wall -Wextra -Wpedantic)
@@ -186,3 +190,7 @@ add_test(NAME test_led_pattern COMMAND test_led_pattern)
 add_executable(test_button tests/test_button.c)
 target_link_libraries(test_button PRIVATE button unity)
 add_test(NAME test_button COMMAND test_button)
+
+add_executable(test_flashlog tests/test_flashlog.c)
+target_link_libraries(test_flashlog PRIVATE flashlog unity)
+add_test(NAME test_flashlog COMMAND test_flashlog)

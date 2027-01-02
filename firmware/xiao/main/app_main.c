@@ -15,6 +15,7 @@
 #include "crash.h"
 #include "factory.h"
 #include "log.h"
+#include "log_sink.h"
 #include "mode.h"
 #include "power.h"
 #include "settings.h"
@@ -28,9 +29,10 @@
 
 void app_main(void)
 {
+    clock_init();                       /* time zone; wake time if the clock survived */
+    log_sink_init();                    /* flash log, and wall time on log lines */
     LOG_I("munink %s", esp_app_get_description()->version);
     power_log_wake();
-    clock_init();                       /* time zone; wake time if the clock survived */
     crash_log_boot();                   /* warn if the last reset was a crash */
 
     /* NVS holds the Wi-Fi config and RF calibration */

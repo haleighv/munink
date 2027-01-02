@@ -272,19 +272,53 @@ in `crash_now` (`crash.c`) called from `cmd_crash` (`cli_cmds.c`).
 - Count crashes and enter a safe mode (no Wi-Fi, an error screen) after 3
   in a row without a good fetch, so a crash loop can't drain the battery.
 
-## Flash log (planned)
+## Flash log
 
-- Log lines go to a ~4 KB ring in RTC memory (through ESP-IDF's
-  `esp_log_set_vprintf` hook), which survives deep sleep and a panic reset.
-- The RAM ring is written to `log` when it fills, before deep sleep if
-  anything was WARN or worse, and on the boot after a crash.
-- Format: a ring of 4 KB sectors. Each record has a sequence number, boot
-  count, timestamp, level, length and CRC. The oldest sector is erased
-  when the ring wraps. A torn write (brownout, pulled battery) fails its
-  CRC and is skipped.
-- Wear: 64 sectors at a few KB a day is nothing.
-- LP memory on the C6 is about 16 KB and the last frame already uses
-  4.7 KB, so the RAM ring stays small.
+Code: `firmware/lib/flashlog.c` (the format, host-tested),
+`firmware/xiao/main/log_sink.c` (the hook, RAM ring and flusher).
+
+- **Every log line** goes through ESP-IDF's `esp_log_set_vprintf` hook. It
+  prints to the console with the wall time once the clock is set
+  (`I (21:42:07.123 8477) wifi: got ip ...`; before that, the plain
+  `I (8477) ...`), and copies the line into a 4 KB ring in RTC memory.
+- **The RAM ring** survives deep sleep and a crash reset (RTC_NOINIT). It's
+  written to `log` when half full, every 30 s, before deep sleep, restart
+  and ship mode, and on the boot after a crash (the lines from just before
+  it, under the boot number they were logged in). A power loss clears it,
+  so up to 30 s can be lost then. If it fills faster than it drains, the
+  overflow is counted and a "lines lost" line is written.
+- **Format:** a ring of 4 KB sectors. Each sector starts with a header
+  (magic, sector sequence); each record has a sequence number, boot
+  number, uptime, UTC time in ms (0 before the clock is set), level,
+  length and CRC, padded to 16 bytes (works under flash encryption). The
+  oldest sector is erased when the ring wraps. A torn write fails its CRC
+  and is skipped; nothing is written after it in that sector.
+- **Size:** 256 KB holds roughly 3,000 lines, a few dozen boots. A boot
+  with Wi-Fi logs 100 to 150 lines, most of them from the Wi-Fi driver. Wear: each sector is erased once per
+  trip round the ring.
+- **RTC memory:** the ring takes 4 KB of the C6's 16 KB LP SRAM (the last
+  frame takes 4.7 KB); 7 KB is left.
+
+### Reading it
+
+On the unit (CLI, no reset; `sys log` still sets the log level):
+
+| Command | Shows |
+|---|---|
+| `log` | flash used, lines, boots held, this boot, RAM waiting, lost |
+| `log show [n]` | the last n lines (40) |
+| `log dump` | every line in flash, oldest first |
+| `log boot [n]` | one boot (default: the one before this, e.g. before a crash) |
+| `log flush` | write the RAM ring to flash now |
+| `log erase` | erase the flash log |
+
+Off the chip (resets the unit; close the monitor first):
+
+- `scripts/logs.sh` reads the partition, saves it as
+  `firmware/crash/log-<date>.bin` and prints it.
+- `scripts/logs.sh show <file> [--boot N | --last-boot] [--tail N] [--utc]`
+  prints a saved one again. Times are local; lines from before the clock
+  was set get a time worked out from later in the same boot, marked `~`.
 
 ## Security plan
 

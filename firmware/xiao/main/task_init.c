@@ -13,6 +13,7 @@
 #include "log.h"
 #include "mode.h"
 #include "task_button.h"
+#include "log_sink.h"
 #include "task_cli.h"
 #include "charge.h"
 #include "task_led.h"
@@ -28,6 +29,7 @@
 /* MODE_NORMAL: fetch and show arrivals */
 static const task_descriptor_s normal_tasks[] = {
     {task_cli,            "cli",          1024*4, NULL, TASK_PRIORITY_LOW,    NULL, true },
+    {task_logs,           "log",          1024*3, NULL, TASK_PRIORITY_LOW,    NULL, true },
     {task_led,            "led",          1024*2, NULL, TASK_PRIORITY_LOW,    NULL, true },
     {task_wifi,           "wifi",         1024*4, NULL, TASK_PRIORITY_NORMAL, NULL, true },
     {task_display,        "display",      1024*4, NULL, TASK_PRIORITY_NORMAL, NULL, true },
@@ -42,6 +44,7 @@ static const task_descriptor_s normal_tasks[] = {
 /* MODE_SETUP: access point and setup page instead of Wi-Fi + transit */
 static const task_descriptor_s setup_tasks[] = {
     {task_cli,            "cli",          1024*4, NULL, TASK_PRIORITY_LOW,    NULL, true },
+    {task_logs,           "log",          1024*3, NULL, TASK_PRIORITY_LOW,    NULL, true },
     {task_led,            "led",          1024*2, NULL, TASK_PRIORITY_LOW,    NULL, true },
     {task_display,        "display",      1024*4, NULL, TASK_PRIORITY_NORMAL, NULL, true },
     {task_setup,          "setup",        1024*6, NULL, TASK_PRIORITY_NORMAL, NULL, true },

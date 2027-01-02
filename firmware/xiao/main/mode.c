@@ -12,6 +12,7 @@
 #define LOG_TAG "mode"
 #include "mode.h"
 #include "log.h"
+#include "log_sink.h"
 #include "settings.h"
 
 #include <stdint.h>
@@ -61,5 +62,6 @@ void mode_restart_into_setup(void)
 void mode_restart(void)
 {
     vTaskDelay(pdMS_TO_TICKS(100));     /* let logs and the CLI reply go out */
+    log_sink_flush();
     esp_restart();
 }

@@ -20,6 +20,7 @@
 #include "cli_power.h"
 #include "crash.h"
 #include "factory.h"
+#include "log_sink.h"
 #include "mode.h"
 #include "power.h"
 #include "settings.h"
@@ -36,6 +37,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>    /* strcasecmp */
+#include <time.h>
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -349,6 +351,118 @@ static const char *const level_names[] = {
 
 /* Sets every tag. ESP_LOGD/V only print if CONFIG_LOG_MAXIMUM_LEVEL
  * compiled them in. */
+/* --- log: the flash log --- */
+
+typedef struct {
+    cli_s   *cli;
+    uint32_t index, from;       /* print records index >= from */
+    int32_t  boot;              /* -1: any */
+    uint32_t shown;
+} logs_walk_s;
+
+static bool logs_count(const flashlog_rec_s *r, void *arg)
+{
+    logs_walk_s *w = arg;
+    if (w->boot < 0 || r->boot == (uint16_t)w->boot) {
+        w->index++;
+    }
+    return true;
+}
+
+static bool logs_print(const flashlog_rec_s *r, void *arg)
+{
+    logs_walk_s *w = arg;
+    if (w->boot >= 0 && r->boot != (uint16_t)w->boot) {
+        return true;
+    }
+    if (w->index++ < w->from) {
+        return true;
+    }
+    char when[48] = "-";
+    if (r->utc_ms != 0) {
+        time_t t = (time_t)(r->utc_ms / 1000);
+        struct tm lt;
+        localtime_r(&t, &lt);
+        snprintf(when, sizeof(when), "%04d-%02d-%02d %02d:%02d:%02d.%03d", lt.tm_year + 1900, lt.tm_mon + 1,
+                 lt.tm_mday, lt.tm_hour, lt.tm_min, lt.tm_sec, (int)(r->utc_ms % 1000));
+    }
+    cli_printf(w->cli, "b%-4u %-23s (%8lu) %c %s\r\n", r->boot, when, (unsigned long)r->uptime_ms, r->level,
+               r->text);
+    w->shown++;
+    return true;
+}
+
+static void logs_list(cli_s *cli, int32_t boot, uint32_t last)
+{
+    logs_walk_s w = { cli, 0, 0, boot, 0 };
+    if (log_sink_walk(logs_count, &w) < 0) {
+        cli_printf(cli, "no flash log on this unit\r\n");
+        return;
+    }
+    uint32_t total = w.index;
+    w.from = (last != 0 && total > last) ? total - last : 0;
+    w.index = 0;
+    (void)log_sink_walk(logs_print, &w);
+    if (w.shown == 0) {
+        cli_printf(cli, "no lines\r\n");
+    }
+}
+
+static cli_status_t cmd_logs(cli_s *cli, int argc, char **argv)
+{
+    char *end;
+    if (argc == 1 || (argc == 2 && strcmp(argv[1], "info") == 0)) {
+        log_sink_info_s in;
+        log_sink_info(&in);
+        flashlog_stats_s st;
+        if (log_sink_stats(&st) != 0) {
+            cli_printf(cli, "no flash log on this unit\r\n");
+            return CLI_OK;
+        }
+        cli_printf(cli, "%-14s %lu of %lu KB\r\n", "flash used", (unsigned long)(st.bytes_used / 1024),
+                   (unsigned long)(in.partition_bytes / 1024));
+        cli_printf(cli, "%-14s %lu (boots %u to %u)\r\n", "lines", (unsigned long)st.records, st.oldest_boot,
+                   st.newest_boot);
+        cli_printf(cli, "%-14s %u\r\n", "this boot", log_sink_boot());
+        cli_printf(cli, "%-14s %lu bytes\r\n", "waiting in RAM", (unsigned long)in.staged_bytes);
+        cli_printf(cli, "%-14s %lu\r\n", "lost (RAM full)", (unsigned long)in.dropped);
+        if (in.kept_from_reset) {
+            cli_printf(cli, "%-14s %lu lines\r\n", "saved at boot", (unsigned long)in.kept_from_reset);
+        }
+        return CLI_OK;
+    }
+    if (strcmp(argv[1], "show") == 0 && argc <= 3) {
+        unsigned long n = (argc == 3) ? strtoul(argv[2], &end, 10) : 40;
+        if (argc == 3 && (*end != '\0' || n == 0)) {
+            return CLI_ERR_ARGS;
+        }
+        logs_list(cli, -1, (uint32_t)n);
+        return CLI_OK;
+    }
+    if (argc == 2 && strcmp(argv[1], "dump") == 0) {
+        logs_list(cli, -1, 0);      /* every line in flash, oldest first */
+        return CLI_OK;
+    }
+    if (strcmp(argv[1], "boot") == 0 && argc <= 3) {
+        long b = (argc == 3) ? strtol(argv[2], &end, 10) : (long)log_sink_boot() - 1;
+        if ((argc == 3 && *end != '\0') || b < 0) {
+            return CLI_ERR_ARGS;
+        }
+        logs_list(cli, (int32_t)b, 0);
+        return CLI_OK;
+    }
+    if (argc == 2 && strcmp(argv[1], "flush") == 0) {
+        log_sink_flush();
+        cli_printf(cli, "written\r\n");
+        return CLI_OK;
+    }
+    if (argc == 2 && strcmp(argv[1], "erase") == 0) {
+        cli_printf(cli, log_sink_erase() == 0 ? "erased\r\n" : "erase failed\r\n");
+        return CLI_OK;
+    }
+    return CLI_ERR_ARGS;
+}
+
 static cli_status_t cmd_log(cli_s *cli, int argc, char **argv)
 {
     if (argc == 2) {
@@ -587,6 +701,7 @@ static cli_status_t cmd_reset(cli_s *cli, int argc, char **argv)
     (void)argv;
     cli_printf(cli, "resetting\r\n");
     vTaskDelay(pdMS_TO_TICKS(50));      /* let the line above go out first */
+    log_sink_flush();
     esp_restart();
     return CLI_OK;                      /* not reached */
 }
@@ -851,6 +966,7 @@ static const cli_cmd_s root_rows[] = {
 #if CONFIG_MUNINK_REVA
     CLI_CMD("gauge",    "gauge [quickstart|clear|registers]", "battery voltage, charge %, rate", cmd_gauge, D),
 #endif
+    CLI_CMD("log",      "log [info] | show [n] | dump | boot [n] | flush | erase", "flash log: last n lines (40), everything, one boot (the last one)", cmd_logs, D),
     CLI_CMD("led",      "led [status|auto] | <on|off|blink> [ms] | color <name|0xrrggbb|r g b> | brightness <%> | event <name> | net <state> | power <state>", "status light", cmd_led, D),
 #if CONFIG_MUNINK_REVA
     CLI_CMD("button",   "button [click|press|long-press|hold-on-boot|down]", "gesture counts, or act one out", cmd_button, D),

@@ -12,6 +12,7 @@
 #include "board.h"
 #include "charge.h"
 #include "log.h"
+#include "log_sink.h"
 
 #include "driver/gpio.h"
 #include "freertos/FreeRTOS.h"
@@ -112,6 +113,7 @@ static esp_err_t sleep_until_motion(uint16_t thresh_mg)
     hold_chip_selects();
 
     LOG_I("deep sleep, wake on motion over %u mg", thresh_mg);
+    log_sink_flush();
     esp_deep_sleep_start();
     return ESP_FAIL;    /* not reached */
 }
@@ -155,6 +157,7 @@ esp_err_t power_ship_mode(void)
     board_prepare_sleep();
     (void)board_epd_power(false);
     LOG_I("ship mode: off until the button or USB");
+    log_sink_flush();
     int32_t rc = bq25180_enter_ship_mode(chg);
     if (rc != 0) {
         LOG_E("ship mode: %s", strerror(-rc));

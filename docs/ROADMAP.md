@@ -98,17 +98,10 @@ Ordered by what's needed before a unit leaves the house.
 - [ ] **Testing:** sleep current, battery life, charge and thermal behavior,
       Wi-Fi range, drop.
 
-## If the board is ever respun
+## Next board revision
 
-- [ ] **J6 pin order.** Match the LED's legs: R A B G per LED (red by the
-      flat), not A R G B, so each LED wires straight across. Then set
-      `PIN_LED_G`/`PIN_LED_B` in `xiao/main/board.h` back to the board's net
-      names, and give green 220R and blue 100R again.
-
-- [ ] **Rear button on a GPIO.** J7 sits on the charger's TS/MR pin,
-      which only reports hold times (no release), so the rear button
-      moved to J8 (IO4). If the charger's button wake is still wanted,
-      drive TS/MR from the same button through a small transistor.
+Hardware changes for the next spin are tracked in
+[NEXT_REVISION.md](NEXT_REVISION.md).
 
 ## Open decisions
 
